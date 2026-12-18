@@ -1,0 +1,378 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
+import { db, saveShiftEntry, softDeleteShiftEntry } from '../db/database';
+import { CalendarGrid } from '../components/calendar/CalendarGrid';
+import { DayDetailPanel } from '../components/calendar/DayDetailSheet';
+import { PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
+import { ShiftTemplateModal } from '../components/shifts/ShiftTemplateModal';
+import type { DayNote, ShiftEntry } from '../types/models';
+
+interface CalendarPageProps {
+  onNavigateToJobs: () => void;
+}
+
+function getLocalTodayStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
+  const todayStr = getLocalTodayStr();
+  const [viewDate, setViewDate] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  });
+  const [selectedDate, setSelectedDate] = useState<string | null>(todayStr);
+  const [mobileSheetDate, setMobileSheetDate] = useState<string | null>(null);
+  const [paintMode, setPaintMode] = useState(false);
+  const [activeBrush, setActiveBrush] = useState<PaintBrush>(null);
+  const [paidLeaveJobId, setPaidLeaveJobId] = useState('');
+  const [newTemplateOpen, setNewTemplateOpen] = useState(false);
+
+  const jobs = useLiveQuery(async () => {
+    const rows = await db.jobs.toArray();
+    return rows.filter((j) => !j.deletedAt && !j.isArchived).sort((a, b) => a.sortOrder - b.sortOrder);
+  }, []);
+
+  const allJobsIncludingArchived = useLiveQuery(async () => {
+    const rows = await db.jobs.toArray();
+    return rows.filter((j) => !j.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder);
+  }, []);
+
+  const templates = useLiveQuery(async () => {
+    const rows = await db.shiftTemplates.toArray();
+    return rows.filter((t) => !t.deletedAt && !t.isArchived).sort((a, b) => a.sortOrder - b.sortOrder);
+  }, []);
+
+  const entries = useLiveQuery(async () => {
+    const rows = await db.shiftEntries.toArray();
+    return rows.filter((e) => !e.deletedAt);
+  }, []);
+
+  const dayNotes = useLiveQuery(async () => {
+    const rows = await db.dayNotes.toArray();
+    return rows.filter((n) => !n.deletedAt);
+  }, []);
+
+  const activeJobs = jobs ?? [];
+  const allJobs = allJobsIncludingArchived ?? [];
+  const activeTemplates = templates ?? [];
+  const allEntries = entries ?? [];
+  const allNotes = dayNotes ?? [];
+
+  useEffect(() => {
+    if (!paidLeaveJobId && activeJobs.length > 0) {
+      setPaidLeaveJobId(activeJobs[0].id);
+    }
+  }, [activeJobs, paidLeaveJobId]);
+
+  // Select first template automatically when entering Paint Mode
+  useEffect(() => {
+    if (paintMode && !activeBrush && activeTemplates.length > 0) {
+      setActiveBrush({ kind: 'template', template: activeTemplates[0] });
+    }
+  }, [activeBrush, activeTemplates, paintMode]);
+
+  const entriesByDate = useMemo(() => {
+    const map = new Map<string, ShiftEntry[]>();
+    for (const e of allEntries) {
+      const list = map.get(e.date) ?? [];
+      list.push(e);
+      map.set(e.date, list);
+    }
+    return map;
+  }, [allEntries]);
+
+  const notesByDate = useMemo(() => {
+    const map = new Map<string, DayNote[]>();
+    for (const n of allNotes) {
+      const list = map.get(n.date) ?? [];
+      list.push(n);
+      map.set(n.date, list);
+    }
+    return map;
+  }, [allNotes]);
+
+  const shiftMonth = (delta: number) => {
+    setViewDate((prev) => {
+      const dt = new Date(Date.UTC(prev.year, prev.month - 1 + delta, 1));
+      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1 };
+    });
+  };
+
+  const jumpToToday = () => {
+    const now = new Date();
+    setViewDate({ year: now.getFullYear(), month: now.getMonth() + 1 });
+    setSelectedDate(todayStr);
+  };
+
+  // Desktop keyboard shortcuts
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
+      if (e.key === 'ArrowLeft') {
+        shiftMonth(-1);
+      } else if (e.key === 'ArrowRight') {
+        shiftMonth(1);
+      } else if (e.key === 'e' || e.key === 'E') {
+        setPaintMode((v) => !v);
+      } else if (e.key === 'Escape') {
+        setPaintMode(false);
+        setMobileSheetDate(null);
+      } else if (paintMode && e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        if (activeTemplates[idx]) {
+          setActiveBrush({ kind: 'template', template: activeTemplates[idx] });
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [activeTemplates, paintMode]);
+
+  const handleSelectDate = async (dateStr: string) => {
+    setSelectedDate(dateStr);
+
+    if (!paintMode) {
+      if (window.innerWidth < 1024) {
+        setMobileSheetDate(dateStr);
+      }
+      return;
+    }
+
+    const dayList = entriesByDate.get(dateStr) ?? [];
+
+    if (!activeBrush) {
+      // Deselected brush: tapping a day with 1 shift removes it; if multiple, user can tap specific pill
+      if (dayList.length === 1) {
+        await softDeleteShiftEntry(dayList[0].id);
+      }
+      return;
+    }
+
+    if (activeBrush.kind === 'template') {
+      const tmpl = activeBrush.template;
+      const existingSame = dayList.find((e) => !e.isPaidLeave && e.templateId === tmpl.id);
+      if (existingSame) {
+        await softDeleteShiftEntry(existingSame.id);
+      } else {
+        await saveShiftEntry({
+          date: dateStr,
+          jobId: tmpl.jobId,
+          templateId: tmpl.id,
+          title: tmpl.title,
+          color: tmpl.color,
+          isPaidLeave: false,
+          paidLeaveHours: null,
+          paidLeavePayOverride: null,
+          isAllDay: tmpl.isAllDay,
+          startTime: tmpl.isAllDay ? null : tmpl.startTime,
+          endTime: tmpl.isAllDay ? null : tmpl.endTime,
+          breakMinutes: tmpl.breakMinutes,
+          location: tmpl.location,
+          notes: '',
+        });
+      }
+      return;
+    }
+
+    if (activeBrush.kind === 'paid_leave') {
+      const targetJob = activeBrush.job;
+      const existingPaid = dayList.find((e) => e.isPaidLeave && e.jobId === targetJob.id);
+      if (existingPaid) {
+        await softDeleteShiftEntry(existingPaid.id);
+      } else {
+        await saveShiftEntry({
+          date: dateStr,
+          jobId: targetJob.id,
+          templateId: null,
+          title: '有給',
+          color: '#14B8A6',
+          isPaidLeave: true,
+          paidLeaveHours: null,
+          paidLeavePayOverride: null,
+          isAllDay: false,
+          startTime: null,
+          endTime: null,
+          breakMinutes: 0,
+          location: '',
+          notes: '',
+        });
+      }
+    }
+  };
+
+  const monthHeading = new Date(Date.UTC(viewDate.year, viewDate.month - 1, 1)).toLocaleDateString(
+    'en-US',
+    { month: 'short', year: 'numeric', timeZone: 'UTC' }
+  );
+
+  return (
+    <div className="flex-1 min-h-0 flex overflow-hidden relative">
+      {/* Main Calendar Pane */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {/* Calendar Toolbar */}
+        <div className="px-3 sm:px-5 py-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous month"
+              className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-elevated)] cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight min-w-[92px] text-center">
+              {monthHeading}
+            </h1>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Next month"
+              className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-elevated)] cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={jumpToToday}
+              className="h-8 px-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold hover:bg-[var(--bg-elevated)] cursor-pointer"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeJobs.length === 0) {
+                  onNavigateToJobs();
+                } else {
+                  setPaintMode((v) => !v);
+                }
+              }}
+              className={`hidden lg:inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                paintMode
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]'
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>{paintMode ? 'Done Painting' : 'Paint Mode (E)'}</span>
+            </button>
+          </div>
+        </div>
+
+        <CalendarGrid
+          year={viewDate.year}
+          month={viewDate.month}
+          todayStr={todayStr}
+          selectedDate={selectedDate}
+          paintMode={paintMode}
+          deselectEraseMode={paintMode && activeBrush == null}
+          entriesByDate={entriesByDate}
+          notesByDate={notesByDate}
+          onSelectDate={(d) => void handleSelectDate(d)}
+          onRemoveEntryInPaint={(entry) => void softDeleteShiftEntry(entry.id)}
+        />
+      </div>
+
+      {/* Desktop Right Inspector Pane */}
+      <aside className="hidden lg:block w-[360px] border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-y-auto p-5 shrink-0">
+        {allJobs.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--bg-elevated)] p-5 text-center space-y-3">
+            <p className="text-sm font-semibold">Welcome to ShiftFlow</p>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Add your first part-time job to start painting shifts onto the calendar.
+            </p>
+            <button
+              type="button"
+              onClick={onNavigateToJobs}
+              className="h-9 px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              Add Part-Time Job
+            </button>
+          </div>
+        ) : (
+          <DayDetailPanel
+            dateStr={selectedDate}
+            jobs={allJobs}
+            templates={activeTemplates}
+            entries={selectedDate ? entriesByDate.get(selectedDate) ?? [] : []}
+            notes={selectedDate ? notesByDate.get(selectedDate) ?? [] : []}
+          />
+        )}
+      </aside>
+
+      {/* Mobile Floating Pencil FAB (SuperShift style) */}
+      {!paintMode && (
+        <button
+          type="button"
+          aria-label="Enter Paint Mode"
+          onClick={() => {
+            if (activeJobs.length === 0) {
+              onNavigateToJobs();
+            } else {
+              setMobileSheetDate(null);
+              setPaintMode(true);
+            }
+          }}
+          className="lg:hidden fixed right-4 bottom-[calc(70px+env(safe-area-inset-bottom))] z-20 w-13 h-13 rounded-full bg-[var(--dock-bg)] text-[var(--dock-fg)] shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+        >
+          <Pencil className="w-5 h-5" />
+        </button>
+      )}
+
+      {/* Paint Mode Floating Picker Dock */}
+      <PaintDock
+        open={paintMode}
+        jobs={activeJobs}
+        templates={activeTemplates}
+        activeBrush={activeBrush}
+        paidLeaveJobId={paidLeaveJobId}
+        onChangePaidLeaveJobId={setPaidLeaveJobId}
+        onSelectBrush={setActiveBrush}
+        onOpenNewTemplate={() => setNewTemplateOpen(true)}
+        onClose={() => setPaintMode(false)}
+      />
+
+      {/* Mobile Day Detail Bottom Sheet */}
+      {mobileSheetDate && !paintMode && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-xs flex items-end"
+          onClick={() => setMobileSheetDate(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-h-[82dvh] overflow-y-auto rounded-t-3xl bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] p-5 safe-bottom"
+          >
+            <DayDetailPanel
+              dateStr={mobileSheetDate}
+              jobs={allJobs}
+              templates={activeTemplates}
+              entries={entriesByDate.get(mobileSheetDate) ?? []}
+              notes={notesByDate.get(mobileSheetDate) ?? []}
+              isMobileSheet
+              onClose={() => setMobileSheetDate(null)}
+            />
+          </div>
+        </div>
+      )}
+
+      <ShiftTemplateModal
+        open={newTemplateOpen}
+        initialTemplate={null}
+        defaultJobId={activeJobs[0]?.id ?? ''}
+        jobs={activeJobs}
+        defaultSortOrder={activeTemplates.length}
+        onClose={() => setNewTemplateOpen(false)}
+      />
+    </div>
+  );
+}

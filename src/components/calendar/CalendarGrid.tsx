@@ -1,0 +1,209 @@
+import { getColorOption } from '../../lib/icons';
+import { getJapaneseHoliday } from '../../lib/jpHolidays';
+import type { DayNote, ShiftEntry } from '../../types/models';
+
+export interface CalendarCell {
+  dateStr: string; // YYYY-MM-DD
+  day: number;
+  inCurrentMonth: boolean;
+}
+
+interface CalendarGridProps {
+  year: number;
+  month: number; // 1..12
+  todayStr: string;
+  selectedDate: string | null;
+  paintMode: boolean;
+  deselectEraseMode: boolean;
+  entriesByDate: Map<string, ShiftEntry[]>;
+  notesByDate: Map<string, DayNote[]>;
+  onSelectDate: (dateStr: string) => void;
+  onRemoveEntryInPaint: (entry: ShiftEntry) => void;
+}
+
+const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+
+export function buildMondayStartMonthCells(year: number, month: number): CalendarCell[] {
+  const firstDowSun0 = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const leadingOffset = (firstDowSun0 + 6) % 7; // Monday=0 .. Sunday=6
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const totalCells = Math.ceil((leadingOffset + daysInMonth) / 7) * 7;
+
+  const cells: CalendarCell[] = [];
+  for (let i = 0; i < totalCells; i += 1) {
+    const dt = new Date(Date.UTC(year, month - 1, 1 - leadingOffset + i));
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + 1;
+    const d = dt.getUTCDate();
+    const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    cells.push({
+      dateStr,
+      day: d,
+      inCurrentMonth: y === year && m === month,
+    });
+  }
+  return cells;
+}
+
+export function CalendarGrid({
+  year,
+  month,
+  todayStr,
+  selectedDate,
+  paintMode,
+  deselectEraseMode,
+  entriesByDate,
+  notesByDate,
+  onSelectDate,
+  onRemoveEntryInPaint,
+}: CalendarGridProps) {
+  const cells = buildMondayStartMonthCells(year, month);
+  const weeksCount = cells.length / 7;
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col select-none">
+      {/* Weekday Header */}
+      <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] shrink-0">
+        {WEEKDAYS.map((w, idx) => (
+          <div
+            key={`${w}-${idx}`}
+            className={`py-1.5 text-center text-[11px] font-semibold tracking-wider ${
+              idx >= 5 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'
+            }`}
+          >
+            {w}
+          </div>
+        ))}
+      </div>
+
+      {/* Month Grid */}
+      <div
+        className="flex-1 min-h-0 grid grid-cols-7"
+        style={{ gridTemplateRows: `repeat(${weeksCount}, minmax(0, 1fr))` }}
+      >
+        {cells.map((cell) => {
+          const holiday = getJapaneseHoliday(cell.dateStr);
+          const dayEntries = (entriesByDate.get(cell.dateStr) ?? [])
+            .slice()
+            .sort((a, b) => {
+              if (a.isPaidLeave !== b.isPaidLeave) return a.isPaidLeave ? -1 : 1;
+              return (a.startTime ?? '').localeCompare(b.startTime ?? '');
+            });
+          const dayNotes = notesByDate.get(cell.dateStr) ?? [];
+          const isToday = cell.dateStr === todayStr;
+          const isSelected = cell.dateStr === selectedDate && !paintMode;
+
+          return (
+            <div
+              key={cell.dateStr}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectDate(cell.dateStr)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectDate(cell.dateStr);
+                }
+              }}
+              style={
+                holiday
+                  ? { backgroundColor: 'var(--holiday-bg)' }
+                  : undefined
+              }
+              className={`border-r border-b border-[var(--border-subtle)] px-0.5 py-1 sm:p-1.5 flex flex-col gap-0.5 overflow-hidden transition cursor-pointer ${
+                !cell.inCurrentMonth ? 'opacity-35' : ''
+              } ${isSelected ? 'ring-1 ring-inset ring-blue-500 bg-blue-500/10' : ''} ${
+                !holiday && !isSelected ? 'hover:bg-[var(--bg-surface)]/70' : ''
+              }`}
+            >
+              <div className="flex items-center justify-center sm:justify-between px-0.5 shrink-0">
+                <span
+                  className={`inline-flex items-center justify-center text-[11px] sm:text-xs font-semibold tabular-nums leading-none ${
+                    isToday
+                      ? 'w-5 h-5 rounded-full bg-blue-500 text-white'
+                      : holiday
+                      ? 'text-[var(--holiday-text)]'
+                      : 'text-[var(--text-primary)]'
+                  }`}
+                >
+                  {cell.day}
+                </span>
+                {holiday && (
+                  <span
+                    className="hidden lg:inline text-[9px] font-medium truncate max-w-[75%] text-[var(--holiday-text)]"
+                    title={`${holiday.nameEn} (${holiday.nameJp})`}
+                  >
+                    {holiday.nameEn}
+                  </span>
+                )}
+              </div>
+
+              {/* Shift Pills */}
+              <div className="flex-1 min-h-0 flex flex-col gap-0.5 overflow-hidden">
+                {dayEntries.slice(0, 3).map((entry) => {
+                  const colorOpt = getColorOption(entry.color);
+                  const bg = entry.isPaidLeave ? 'var(--paid-leave)' : colorOpt.hex;
+                  const fg = entry.isPaidLeave ? '#FFFFFF' : colorOpt.textHex;
+
+                  return (
+                    <div
+                      key={entry.id}
+                      onClick={(e) => {
+                        if (paintMode && deselectEraseMode) {
+                          e.stopPropagation();
+                          onRemoveEntryInPaint(entry);
+                        }
+                      }}
+                      style={{ backgroundColor: bg, color: fg }}
+                      className={`rounded px-1 py-0.5 text-[10px] leading-[1.15] font-semibold truncate shrink-0 ${
+                        paintMode && deselectEraseMode ? 'ring-1 ring-white/50 hover:opacity-80' : ''
+                      }`}
+                    >
+                      {entry.isPaidLeave ? (
+                        <div className="text-center font-bold">有給</div>
+                      ) : (
+                        <>
+                          <div className="truncate">{entry.title}</div>
+                          {!entry.isAllDay && entry.startTime && (
+                            <div className="text-[9px] opacity-90 tabular-nums leading-tight">
+                              {entry.startTime}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {dayEntries.length > 3 && (
+                  <div className="text-[9px] text-[var(--text-secondary)] text-center font-medium">
+                    +{dayEntries.length - 3} more
+                  </div>
+                )}
+
+                {/* SuperShift-style empty dashed slot hint in Paint Mode */}
+                {paintMode && dayEntries.length === 0 && (
+                  <div className="mt-0.5 h-6 sm:h-7 rounded border border-dashed border-[var(--border-strong)] opacity-60 shrink-0" />
+                )}
+
+                {/* Day Notes */}
+                {dayNotes.slice(0, 2).map((note) => (
+                  <div
+                    key={note.id}
+                    className="flex items-center gap-1 px-0.5 text-[9px] text-[var(--text-secondary)] truncate shrink-0"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: note.color || '#10B981' }}
+                    />
+                    <span className="truncate">{note.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

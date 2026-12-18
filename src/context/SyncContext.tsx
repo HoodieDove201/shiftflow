@@ -1,0 +1,276 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { getSetting, onLocalDataMutated, setSetting } from '../db/database';
+import {
+  clearAccessToken,
+  fetchGoogleProfile,
+  getActiveAccessToken,
+  getEnvGoogleClientId,
+  requestGoogleAccessToken,
+} from '../lib/gdrive/auth';
+import { syncWithGoogleDrive } from '../lib/gdrive/sync';
+import type { GoogleAccountProfile, ThemeMode } from '../types/models';
+
+export type SyncStatus =
+  | 'local'
+  | 'idle'
+  | 'syncing'
+  | 'synced'
+  | 'needs_reconnect'
+  | 'offline'
+  | 'error';
+
+interface SyncContextValue {
+  ready: boolean;
+  onboardingDone: boolean;
+  account: GoogleAccountProfile | null;
+  clientId: string;
+  hasEnvClientId: boolean;
+  syncStatus: SyncStatus;
+  lastSyncAt: string | null;
+  errorMessage: string | null;
+  theme: ThemeMode;
+  setTheme: (theme: ThemeMode) => void;
+  saveClientId: (clientId: string) => Promise<void>;
+  connectGoogle: (overrideClientId?: string) => Promise<boolean>;
+  continueOffline: () => Promise<void>;
+  syncNow: (interactiveIfNeeded?: boolean) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const SyncContext = createContext<SyncContextValue | null>(null);
+
+export function SyncProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [onboardingDone, setOnboardingDone] = useState(false);
+  const [account, setAccount] = useState<GoogleAccountProfile | null>(null);
+  const [storedClientId, setStoredClientId] = useState('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [theme, setThemeState] = useState<ThemeMode>('dark');
+
+  const envClientId = getEnvGoogleClientId();
+  const effectiveClientId = envClientId || storedClientId;
+
+  const isSyncingRef = useRef(false);
+  const debounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [savedAccount, savedDismissed, savedClient, savedLastSync, savedTheme] =
+        await Promise.all([
+          getSetting<GoogleAccountProfile | null>('googleAccount', null),
+          getSetting<boolean>('onboardingDismissed', false),
+          getSetting<string>('googleClientId', ''),
+          getSetting<string | null>('lastSyncAt', null),
+          getSetting<ThemeMode>('theme', 'dark'),
+        ]);
+
+      if (!active) return;
+      setAccount(savedAccount);
+      setOnboardingDone(Boolean(savedAccount) || savedDismissed);
+      setStoredClientId(savedClient);
+      setLastSyncAt(savedLastSync);
+      setThemeState(savedTheme);
+      document.documentElement.setAttribute('data-theme', savedTheme);
+      if (savedAccount) {
+        setSyncStatus(navigator.onLine ? 'needs_reconnect' : 'offline');
+      } else {
+        setSyncStatus('local');
+      }
+      setReady(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const setTheme = useCallback((next: ThemeMode) => {
+    setThemeState(next);
+    document.documentElement.setAttribute('data-theme', next);
+    void setSetting('theme', next);
+  }, []);
+
+  const saveClientId = useCallback(async (id: string) => {
+    const clean = id.trim();
+    setStoredClientId(clean);
+    await setSetting('googleClientId', clean);
+  }, []);
+
+  const runSyncWithToken = useCallback(async (token: string) => {
+    if (isSyncingRef.current) return;
+    isSyncingRef.current = true;
+    setSyncStatus('syncing');
+    setErrorMessage(null);
+    try {
+      const res = await syncWithGoogleDrive(token);
+      setLastSyncAt(res.syncedAt);
+      await setSetting('lastSyncAt', res.syncedAt);
+      setSyncStatus('synced');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sync failed';
+      if (msg === 'AUTH_EXPIRED') {
+        clearAccessToken();
+        setSyncStatus('needs_reconnect');
+      } else if (!navigator.onLine) {
+        setSyncStatus('offline');
+      } else {
+        setSyncStatus('error');
+        setErrorMessage(msg);
+      }
+    } finally {
+      isSyncingRef.current = false;
+    }
+  }, []);
+
+  const connectGoogle = useCallback(
+    async (overrideClientId?: string): Promise<boolean> => {
+      const idToUse = (overrideClientId ?? effectiveClientId).trim();
+      if (overrideClientId !== undefined) {
+        await saveClientId(idToUse);
+      }
+      setErrorMessage(null);
+      setSyncStatus('syncing');
+      try {
+        const token = await requestGoogleAccessToken(idToUse, {
+          prompt: account ? '' : 'select_account',
+          loginHint: account?.email,
+        });
+        const profile = await fetchGoogleProfile(token);
+        setAccount(profile);
+        setOnboardingDone(true);
+        await setSetting('googleAccount', profile);
+        await setSetting('onboardingDismissed', true);
+        await runSyncWithToken(token);
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to connect Google account.';
+        setErrorMessage(msg);
+        setSyncStatus(account ? 'needs_reconnect' : 'local');
+        return false;
+      }
+    },
+    [account, effectiveClientId, runSyncWithToken, saveClientId]
+  );
+
+  const continueOffline = useCallback(async () => {
+    await setSetting('onboardingDismissed', true);
+    setOnboardingDone(true);
+    setSyncStatus(account ? 'offline' : 'local');
+  }, [account]);
+
+  const syncNow = useCallback(
+    async (interactiveIfNeeded = true) => {
+      if (!account) {
+        if (interactiveIfNeeded) {
+          await connectGoogle();
+        }
+        return;
+      }
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      const token = getActiveAccessToken();
+      if (token) {
+        await runSyncWithToken(token);
+        return;
+      }
+      if (interactiveIfNeeded && effectiveClientId) {
+        await connectGoogle();
+      } else {
+        setSyncStatus('needs_reconnect');
+      }
+    },
+    [account, connectGoogle, effectiveClientId, runSyncWithToken]
+  );
+
+  const signOut = useCallback(async () => {
+    clearAccessToken();
+    setAccount(null);
+    setOnboardingDone(false);
+    setLastSyncAt(null);
+    setErrorMessage(null);
+    setSyncStatus('local');
+    await Promise.all([
+      setSetting('googleAccount', null),
+      setSetting('onboardingDismissed', false),
+      setSetting('lastSyncAt', null),
+    ]);
+  }, []);
+
+  // Auto-sync (2s debounced) whenever local Dexie data changes and a Google token is active
+  useEffect(() => {
+    const unsubscribe = onLocalDataMutated(() => {
+      if (!account || !navigator.onLine) return;
+      const token = getActiveAccessToken();
+      if (!token) {
+        setSyncStatus('needs_reconnect');
+        return;
+      }
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      debounceRef.current = window.setTimeout(() => {
+        const activeToken = getActiveAccessToken();
+        if (activeToken) {
+          void runSyncWithToken(activeToken);
+        }
+      }, 2000);
+    });
+    return () => {
+      unsubscribe();
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    };
+  }, [account, runSyncWithToken]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (!account) return;
+      const token = getActiveAccessToken();
+      if (token) {
+        void runSyncWithToken(token);
+      } else {
+        setSyncStatus('needs_reconnect');
+      }
+    };
+    const onOffline = () => {
+      if (account) setSyncStatus('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [account, runSyncWithToken]);
+
+  return (
+    <SyncContext.Provider
+      value={{
+        ready,
+        onboardingDone,
+        account,
+        clientId: effectiveClientId,
+        hasEnvClientId: Boolean(envClientId),
+        syncStatus,
+        lastSyncAt,
+        errorMessage,
+        theme,
+        setTheme,
+        saveClientId,
+        connectGoogle,
+        continueOffline,
+        syncNow,
+        signOut,
+      }}
+    >
+      {children}
+    </SyncContext.Provider>
+  );
+}
+
+export function useSync() {
+  const ctx = useContext(SyncContext);
+  if (!ctx) throw new Error('useSync must be used inside SyncProvider');
+  return ctx;
+}
