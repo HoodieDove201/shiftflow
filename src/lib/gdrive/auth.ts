@@ -40,24 +40,81 @@ let gisLoadPromise: Promise<void> | null = null;
 let cachedAccessToken: string | null = null;
 let tokenExpiresAtMs = 0;
 
+const TOKEN_STORAGE_KEY = 'shiftflow_google_token_v1';
+
+interface PersistedToken {
+  accessToken: string;
+  expiresAtMs: number;
+}
+
+function readPersistedToken(): PersistedToken | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedToken>;
+    if (
+      typeof parsed.accessToken === 'string' &&
+      parsed.accessToken.length > 0 &&
+      typeof parsed.expiresAtMs === 'number' &&
+      Number.isFinite(parsed.expiresAtMs)
+    ) {
+      return { accessToken: parsed.accessToken, expiresAtMs: parsed.expiresAtMs };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistToken(accessToken: string, expiresAtMs: number) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      TOKEN_STORAGE_KEY,
+      JSON.stringify({ accessToken, expiresAtMs } satisfies PersistedToken)
+    );
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+function removePersistedToken() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function getEnvGoogleClientId(): string {
   return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
 }
 
 export function getActiveAccessToken(): string | null {
+  if (!cachedAccessToken) {
+    const persisted = readPersistedToken();
+    if (persisted) {
+      cachedAccessToken = persisted.accessToken;
+      tokenExpiresAtMs = persisted.expiresAtMs;
+    }
+  }
   if (!cachedAccessToken) return null;
   if (Date.now() >= tokenExpiresAtMs - 15_000) {
     cachedAccessToken = null;
     tokenExpiresAtMs = 0;
+    removePersistedToken();
     return null;
   }
   return cachedAccessToken;
 }
 
 export function clearAccessToken() {
-  const token = cachedAccessToken;
+  const token = cachedAccessToken ?? readPersistedToken()?.accessToken ?? null;
   cachedAccessToken = null;
   tokenExpiresAtMs = 0;
+  removePersistedToken();
   if (token && window.google?.accounts?.oauth2?.revoke) {
     try {
       window.google.accounts.oauth2.revoke(token);
@@ -127,6 +184,7 @@ export async function requestGoogleAccessToken(
         cachedAccessToken = resp.access_token;
         const expiresSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3600;
         tokenExpiresAtMs = Date.now() + expiresSec * 1000;
+        persistToken(resp.access_token, tokenExpiresAtMs);
         resolve(resp.access_token);
       },
       error_callback: (err) => {

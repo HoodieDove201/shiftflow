@@ -61,50 +61,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const debounceRef = useRef<number | null>(null);
   const lastSyncAtRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const [savedAccount, savedDismissed, savedClient, savedLastSync, savedTheme] =
-        await Promise.all([
-          getSetting<GoogleAccountProfile | null>('googleAccount', null),
-          getSetting<boolean>('onboardingDismissed', false),
-          getSetting<string>('googleClientId', ''),
-          getSetting<string | null>('lastSyncAt', null),
-          getSetting<ThemeMode>('theme', 'dark'),
-        ]);
-
-      if (!active) return;
-      setAccount(savedAccount);
-      setOnboardingDone(Boolean(savedAccount) || savedDismissed);
-      setStoredClientId(savedClient);
-      setLastSyncAt(savedLastSync);
-      lastSyncAtRef.current = savedLastSync;
-      setThemeState(savedTheme);
-      document.documentElement.setAttribute('data-theme', savedTheme);
-      if (savedAccount) {
-        setSyncStatus(navigator.onLine ? 'needs_reconnect' : 'offline');
-      } else {
-        setSyncStatus('local');
-      }
-      setReady(true);
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const setTheme = useCallback((next: ThemeMode) => {
-    setThemeState(next);
-    document.documentElement.setAttribute('data-theme', next);
-    void setSetting('theme', next);
-  }, []);
-
-  const saveClientId = useCallback(async (id: string) => {
-    const clean = id.trim();
-    setStoredClientId(clean);
-    await setSetting('googleClientId', clean);
-  }, []);
-
   const runSyncWithToken = useCallback(async (token: string) => {
     if (isSyncingRef.current) return;
     isSyncingRef.current = true;
@@ -130,6 +86,61 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     } finally {
       isSyncingRef.current = false;
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [savedAccount, savedDismissed, savedClient, savedLastSync, savedTheme] =
+        await Promise.all([
+          getSetting<GoogleAccountProfile | null>('googleAccount', null),
+          getSetting<boolean>('onboardingDismissed', false),
+          getSetting<string>('googleClientId', ''),
+          getSetting<string | null>('lastSyncAt', null),
+          getSetting<ThemeMode>('theme', 'dark'),
+        ]);
+
+      if (!active) return;
+      setAccount(savedAccount);
+      setOnboardingDone(Boolean(savedAccount) || savedDismissed);
+      setStoredClientId(savedClient);
+      setLastSyncAt(savedLastSync);
+      lastSyncAtRef.current = savedLastSync;
+      setThemeState(savedTheme);
+      document.documentElement.setAttribute('data-theme', savedTheme);
+      if (savedAccount) {
+        if (!navigator.onLine) {
+          setSyncStatus('offline');
+        } else {
+          const existingToken = getActiveAccessToken();
+          if (existingToken) {
+            setSyncStatus('syncing');
+            setReady(true);
+            void runSyncWithToken(existingToken);
+            return;
+          }
+          setSyncStatus('needs_reconnect');
+        }
+      } else {
+        setSyncStatus('local');
+      }
+      setReady(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [runSyncWithToken]);
+
+  const setTheme = useCallback((next: ThemeMode) => {
+    setThemeState(next);
+    document.documentElement.setAttribute('data-theme', next);
+    void setSetting('theme', next);
+  }, []);
+
+  const saveClientId = useCallback(async (id: string) => {
+    const clean = id.trim();
+    setStoredClientId(clean);
+    await setSetting('googleClientId', clean);
   }, []);
 
   const connectGoogle = useCallback(
