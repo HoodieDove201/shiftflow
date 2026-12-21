@@ -249,7 +249,7 @@ export function ExportPage() {
             </p>
           </div>
           {statusNotice && (
-            <span className="px-3 py-1 rounded-full bg-teal-500/20 text-teal-300 text-xs font-semibold">
+            <span className="px-3 py-1 rounded-full bg-teal-500/15 text-[var(--paid-leave)] text-xs font-semibold">
               {statusNotice}
             </span>
           )}
@@ -422,28 +422,46 @@ export function ExportPage() {
                   </select>
                 </label>
 
-                {dayListMode === 'all_labeled_off' ? (
-                  <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
-                    Off-Day Label
-                    <input
-                      type="text"
-                      value={offDayLabel}
-                      onChange={(e) => setOffDayLabel(e.target.value)}
-                      className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-3 text-xs"
-                    />
-                  </label>
-                ) : (
-                  <label className="flex items-center justify-between rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 h-10 mt-4.5 text-xs cursor-pointer">
-                    <span>Full-width JP digits</span>
-                    <input
-                      type="checkbox"
-                      checked={useFullwidthDigits}
-                      onChange={(e) => setUseFullwidthDigits(e.target.checked)}
-                      className="w-4 h-4 accent-blue-500"
-                    />
-                  </label>
-                )}
+                <label className="flex items-center justify-between rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 h-10 mt-4.5 text-xs cursor-pointer">
+                  <span>Full-width JP digits</span>
+                  <input
+                    type="checkbox"
+                    checked={useFullwidthDigits}
+                    onChange={(e) => setUseFullwidthDigits(e.target.checked)}
+                    className="w-4 h-4 accent-blue-500"
+                  />
+                </label>
               </div>
+
+              {(dayListMode === 'all_labeled_off' || timeFormat === 'colon') && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {dayListMode === 'all_labeled_off' && (
+                    <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                      Off-Day Label
+                      <input
+                        type="text"
+                        value={offDayLabel}
+                        onChange={(e) => setOffDayLabel(e.target.value)}
+                        className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-3 text-xs"
+                      />
+                    </label>
+                  )}
+                  {timeFormat === 'colon' && (
+                    <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                      Time Separator
+                      <select
+                        value={timeSeparator}
+                        onChange={(e) => setTimeSeparator(e.target.value)}
+                        className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-2.5 text-xs"
+                      >
+                        <option value="-">10:15-16:00</option>
+                        <option value=" - ">10:15 - 16:00</option>
+                        <option value="~">10:15~16:00</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-3 text-xs pt-1">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -544,7 +562,7 @@ export function ExportPage() {
                 <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Message Preview (Editable)
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-400 text-[10px] font-semibold">
+                <span className="px-2 py-0.5 rounded-full bg-teal-500/15 text-[var(--paid-leave)] text-[10px] font-semibold">
                   Paid Leave → 有給
                 </span>
               </div>

@@ -1,5 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { getSetting, onLocalDataMutated, setSetting } from '../db/database';
+import {
+  clearAllSyncedTables,
+  getSetting,
+  onLocalDataMutated,
+  setSetting,
+} from '../db/database';
 import {
   clearAccessToken,
   fetchGoogleProfile,
@@ -54,6 +59,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const isSyncingRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
+  const lastSyncAtRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -72,6 +78,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setOnboardingDone(Boolean(savedAccount) || savedDismissed);
       setStoredClientId(savedClient);
       setLastSyncAt(savedLastSync);
+      lastSyncAtRef.current = savedLastSync;
       setThemeState(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
       if (savedAccount) {
@@ -106,6 +113,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await syncWithGoogleDrive(token);
       setLastSyncAt(res.syncedAt);
+      lastSyncAtRef.current = res.syncedAt;
       await setSetting('lastSyncAt', res.syncedAt);
       setSyncStatus('synced');
     } catch (err) {
@@ -138,10 +146,20 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           loginHint: account?.email,
         });
         const profile = await fetchGoogleProfile(token);
+        const lastSyncedEmail = await getSetting<string | null>('lastSyncedEmail', null);
+        if (
+          lastSyncedEmail &&
+          lastSyncedEmail.toLowerCase() !== profile.email.toLowerCase()
+        ) {
+          await clearAllSyncedTables();
+        }
         setAccount(profile);
         setOnboardingDone(true);
-        await setSetting('googleAccount', profile);
-        await setSetting('onboardingDismissed', true);
+        await Promise.all([
+          setSetting('googleAccount', profile),
+          setSetting('lastSyncedEmail', profile.email),
+          setSetting('onboardingDismissed', true),
+        ]);
         await runSyncWithToken(token);
         return true;
       } catch (err) {
@@ -191,6 +209,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     setAccount(null);
     setOnboardingDone(false);
     setLastSyncAt(null);
+    lastSyncAtRef.current = null;
     setErrorMessage(null);
     setSyncStatus('local');
     await Promise.all([
@@ -236,11 +255,25 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const onOffline = () => {
       if (account) setSyncStatus('offline');
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible' || !account || !navigator.onLine) return;
+      const token = getActiveAccessToken();
+      if (!token) {
+        setSyncStatus('needs_reconnect');
+        return;
+      }
+      const lastMs = lastSyncAtRef.current ? Date.parse(lastSyncAtRef.current) || 0 : 0;
+      if (Date.now() - lastMs > 30_000) {
+        void runSyncWithToken(token);
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [account, runSyncWithToken]);
 

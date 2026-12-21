@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import { db, saveShiftEntry, softDeleteShiftEntry } from '../db/database';
+import { getLocalTodayStr, isJobActive } from '../lib/dateUtils';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
 import { DayDetailPanel } from '../components/calendar/DayDetailSheet';
 import { PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
@@ -10,13 +11,6 @@ import type { DayNote, ShiftEntry } from '../types/models';
 
 interface CalendarPageProps {
   onNavigateToJobs: () => void;
-}
-
-function getLocalTodayStr(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-    now.getDate()
-  ).padStart(2, '0')}`;
 }
 
 export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
@@ -34,7 +28,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
 
   const jobs = useLiveQuery(async () => {
     const rows = await db.jobs.toArray();
-    return rows.filter((j) => !j.deletedAt && !j.isArchived).sort((a, b) => a.sortOrder - b.sortOrder);
+    return rows.filter(isJobActive).sort((a, b) => a.sortOrder - b.sortOrder);
   }, []);
 
   const allJobsIncludingArchived = useLiveQuery(async () => {
@@ -57,24 +51,44 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
     return rows.filter((n) => !n.deletedAt);
   }, []);
 
-  const activeJobs = jobs ?? [];
+  const activeJobs = useMemo(() => jobs ?? [], [jobs]);
   const allJobs = allJobsIncludingArchived ?? [];
-  const activeTemplates = templates ?? [];
+  const activeJobIdSet = useMemo(() => new Set(activeJobs.map((j) => j.id)), [activeJobs]);
+  const activeTemplates = useMemo(
+    () => (templates ?? []).filter((t) => activeJobIdSet.has(t.jobId)),
+    [activeJobIdSet, templates]
+  );
   const allEntries = entries ?? [];
   const allNotes = dayNotes ?? [];
 
   useEffect(() => {
-    if (!paidLeaveJobId && activeJobs.length > 0) {
+    if (activeJobs.length === 0) return;
+    if (!paidLeaveJobId || !activeJobIdSet.has(paidLeaveJobId)) {
       setPaidLeaveJobId(activeJobs[0].id);
     }
-  }, [activeJobs, paidLeaveJobId]);
+  }, [activeJobIdSet, activeJobs, paidLeaveJobId]);
 
-  // Select first template automatically when entering Paint Mode
-  useEffect(() => {
-    if (paintMode && !activeBrush && activeTemplates.length > 0) {
-      setActiveBrush({ kind: 'template', template: activeTemplates[0] });
-    }
-  }, [activeBrush, activeTemplates, paintMode]);
+  const togglePaintMode = useCallback(
+    (next?: boolean) => {
+      setPaintMode((prev) => {
+        const target = next ?? !prev;
+        if (target && !prev) {
+          if (activeJobs.length === 0) {
+            onNavigateToJobs();
+            return false;
+          }
+          setMobileSheetDate(null);
+          if (activeTemplates.length > 0) {
+            setActiveBrush({ kind: 'template', template: activeTemplates[0] });
+          } else {
+            setActiveBrush({ kind: 'paid_leave', job: activeJobs[0] });
+          }
+        }
+        return target;
+      });
+    },
+    [activeJobs, activeTemplates, onNavigateToJobs]
+  );
 
   const entriesByDate = useMemo(() => {
     const map = new Map<string, ShiftEntry[]>();
@@ -120,7 +134,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
       } else if (e.key === 'ArrowRight') {
         shiftMonth(1);
       } else if (e.key === 'e' || e.key === 'E') {
-        setPaintMode((v) => !v);
+        togglePaintMode();
       } else if (e.key === 'Escape') {
         setPaintMode(false);
         setMobileSheetDate(null);
@@ -133,7 +147,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activeTemplates, paintMode]);
+  }, [activeTemplates, paintMode, togglePaintMode]);
 
   const handleSelectDate = async (dateStr: string) => {
     setSelectedDate(dateStr);
@@ -250,13 +264,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (activeJobs.length === 0) {
-                  onNavigateToJobs();
-                } else {
-                  setPaintMode((v) => !v);
-                }
-              }}
+              onClick={() => togglePaintMode()}
               className={`hidden lg:inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                 paintMode
                   ? 'bg-blue-600 text-white'
@@ -315,14 +323,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
         <button
           type="button"
           aria-label="Enter Paint Mode"
-          onClick={() => {
-            if (activeJobs.length === 0) {
-              onNavigateToJobs();
-            } else {
-              setMobileSheetDate(null);
-              setPaintMode(true);
-            }
-          }}
+          onClick={() => togglePaintMode(true)}
           className="lg:hidden fixed right-4 bottom-[calc(70px+env(safe-area-inset-bottom))] z-20 w-13 h-13 rounded-full bg-[var(--dock-bg)] text-[var(--dock-fg)] shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
         >
           <Pencil className="w-5 h-5" />

@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { applySnapshotToLocalDb, exportLocalSnapshot } from '../../db/database';
+import { getLocalTodayStr } from '../../lib/dateUtils';
 import { useSync } from '../../context/SyncContext';
 import type { SyncSnapshot } from '../../types/models';
 
@@ -59,7 +60,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `shiftflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `shiftflow-backup-${getLocalTodayStr()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     setBackupMessage('JSON backup downloaded.');
@@ -74,7 +75,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.jobs)) {
         throw new Error('Invalid ShiftFlow backup file.');
       }
-      await applySnapshotToLocalDb(parsed);
+      await applySnapshotToLocalDb(parsed, { notify: true });
       setBackupMessage('Backup restored into local database.');
     } catch (err) {
       setBackupMessage(err instanceof Error ? err.message : 'Failed to import backup.');
@@ -202,7 +203,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           )}
 
           {errorMessage && (
-            <div className="rounded-xl bg-red-500/15 border border-red-500/30 px-3 py-2 text-xs text-red-300">
+            <div className="rounded-xl bg-red-500/15 border border-red-500/30 px-3 py-2 text-xs text-[var(--error-text)]">
               {errorMessage}
             </div>
           )}
@@ -258,7 +259,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             </label>
           </div>
           {backupMessage && (
-            <p className="text-xs text-teal-400">{backupMessage}</p>
+            <p className="text-xs text-[var(--paid-leave)]">{backupMessage}</p>
           )}
         </section>
       </div>

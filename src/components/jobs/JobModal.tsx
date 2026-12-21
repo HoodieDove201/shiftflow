@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { saveJob, softDeleteJob } from '../../db/database';
+import { getLocalTodayStr } from '../../lib/dateUtils';
 import {
   SHIFT_COLORS,
   WORKPLACE_ICONS,
@@ -61,7 +62,7 @@ export function JobModal({ open, initialJob, defaultSortOrder, onClose }: JobMod
       setIsArchived(initialJob.isArchived);
       setNotes(initialJob.notes);
     } else {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getLocalTodayStr();
       setName('');
       setIconType('food');
       setIconValue('grill');
@@ -177,7 +178,7 @@ export function JobModal({ open, initialJob, defaultSortOrder, onClose }: JobMod
         </div>
 
         {error && (
-          <div className="rounded-xl bg-red-500/15 border border-red-500/30 px-3 py-2 text-xs text-red-300">
+          <div className="rounded-xl bg-red-500/15 border border-red-500/30 px-3 py-2 text-xs text-[var(--error-text)]">
             {error}
           </div>
         )}

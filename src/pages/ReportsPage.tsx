@@ -105,7 +105,7 @@ export function ReportsPage() {
             {report.totalPaidLeaveDays > 0 && (
               <>
                 <span>·</span>
-                <span className="text-teal-400 font-semibold">
+                <span className="text-[var(--paid-leave)] font-semibold">
                   {report.totalPaidLeaveDays} 有給
                 </span>
               </>
@@ -194,7 +194,7 @@ export function ReportsPage() {
                     {jr.paidLeavePay > 0 && (
                       <div className="flex items-center justify-between">
                         <span className="text-[var(--text-secondary)]">Paid Leave (有給)</span>
-                        <span className="font-medium text-teal-400">
+                        <span className="font-medium text-[var(--paid-leave)]">
                           +{formatYen(jr.paidLeavePay)}
                         </span>
                       </div>
@@ -204,7 +204,7 @@ export function ReportsPage() {
                       <div
                         className={`flex items-center justify-between rounded-xl px-2.5 py-1.5 ${
                           jr.isTransportCapped
-                            ? 'bg-amber-500/15 text-amber-300'
+                            ? 'bg-amber-500/15 text-[var(--warning-text)]'
                             : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                         }`}
                       >

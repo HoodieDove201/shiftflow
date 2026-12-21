@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { db } from '../db/database';
+import { isJobActive } from '../lib/dateUtils';
 import { getColorOption, renderBadgeIcon } from '../lib/icons';
 import { calculateShiftMinutes, formatMinutesToHoursLabel } from '../lib/salary';
 import { ShiftTemplateModal } from '../components/shifts/ShiftTemplateModal';
@@ -15,7 +16,7 @@ export function ShiftsPage() {
 
   const jobs = useLiveQuery(async () => {
     const rows = await db.jobs.toArray();
-    return rows.filter((j) => !j.deletedAt && !j.isArchived).sort((a, b) => a.sortOrder - b.sortOrder);
+    return rows.filter(isJobActive).sort((a, b) => a.sortOrder - b.sortOrder);
   }, []);
 
   const templates = useLiveQuery(async () => {

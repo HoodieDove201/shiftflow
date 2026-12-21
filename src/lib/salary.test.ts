@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, ShiftEntry } from '../types/models';
-import { calculateMonthlyReport, calculateShiftMinutes } from './salary';
+import {
+  calculateDaySummary,
+  calculateMonthlyReport,
+  calculateShiftMinutes,
+} from './salary';
 
 function makeJob(overrides: Partial<Job> = {}): Job {
   const now = '2026-12-01T00:00:00.000Z';
@@ -147,5 +151,16 @@ describe('salary calculations', () => {
     const monthlyRes = report.jobs.find((j) => j.job.id === 'month-j')!;
     expect(dailyRes.basePay).toBe(19000);
     expect(monthlyRes.basePay).toBe(180000);
+
+    // Day summary must deduplicate daily base pay across multiple shifts for the same job on one day
+    const daySummary = calculateDaySummary(
+      [
+        makeEntry({ id: 'd1', jobId: 'daily-j', date: '2026-12-03', startTime: '09:00', endTime: '12:00', breakMinutes: 0 }),
+        makeEntry({ id: 'd2', jobId: 'daily-j', date: '2026-12-03', startTime: '13:00', endTime: '17:00', breakMinutes: 0 }),
+      ],
+      new Map([[dailyJob.id, dailyJob]])
+    );
+    expect(daySummary.totalNetMinutes).toBe(420);
+    expect(daySummary.totalDayPay).toBe(9500);
   });
 });

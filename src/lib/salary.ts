@@ -368,6 +368,35 @@ export function calculateJobLifetimeStats(job: Job, allEntries: ShiftEntry[]): J
   };
 }
 
+export function calculateDaySummary(
+  entries: ShiftEntry[],
+  jobsById: Map<string, Job>
+): { totalNetMinutes: number; totalDayPay: number } {
+  let totalNetMinutes = 0;
+  let totalDayPay = 0;
+  const dailyBaseCountedJobs = new Set<string>();
+
+  for (const e of entries) {
+    if (e.deletedAt) continue;
+    const job = jobsById.get(e.jobId);
+    if (!job) continue;
+    const calc = calculateEntryEarnings(e, job);
+    totalNetMinutes += calc.netMinutes;
+
+    if (!e.isPaidLeave && job.paymentType === 'daily') {
+      if (!dailyBaseCountedJobs.has(job.id)) {
+        totalDayPay += calc.basePay;
+        dailyBaseCountedJobs.add(job.id);
+      }
+      totalDayPay += calc.lateNightBonus;
+    } else {
+      totalDayPay += calc.totalEntryPay;
+    }
+  }
+
+  return { totalNetMinutes, totalDayPay };
+}
+
 export function formatYen(amount: number): string {
   return `¥${Math.round(amount).toLocaleString('en-US')}`;
 }

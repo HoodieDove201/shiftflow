@@ -6,10 +6,11 @@ import {
   softDeleteDayNote,
   softDeleteShiftEntry,
 } from '../../db/database';
+import { isJobActive } from '../../lib/dateUtils';
 import { SHIFT_COLORS, getColorOption } from '../../lib/icons';
 import { getJapaneseHoliday } from '../../lib/jpHolidays';
 import {
-  calculateEntryEarnings,
+  calculateDaySummary,
   calculateShiftMinutes,
   formatMinutesToHoursLabel,
   formatYen,
@@ -78,15 +79,7 @@ export function DayDetailPanel({
     timeZone: 'UTC',
   });
 
-  let totalNetMinutes = 0;
-  let totalDayPay = 0;
-  for (const e of entries) {
-    const job = jobsById.get(e.jobId);
-    if (!job) continue;
-    const calc = calculateEntryEarnings(e, job);
-    totalNetMinutes += calc.netMinutes;
-    totalDayPay += calc.totalEntryPay;
-  }
+  const { totalNetMinutes, totalDayPay } = calculateDaySummary(entries, jobsById);
 
   const openEntryEditor = (entry: ShiftEntry) => {
     setAddingCustom(false);
@@ -211,7 +204,11 @@ export function DayDetailPanel({
               {entries.length} shift{entries.length === 1 ? '' : 's'}
             </span>
             {totalNetMinutes > 0 && <span>· {formatMinutesToHoursLabel(totalNetMinutes)}</span>}
-            {totalDayPay > 0 && <span className="text-emerald-400 font-semibold">· {formatYen(totalDayPay)}</span>}
+            {totalDayPay > 0 && (
+              <span className="text-[var(--success-text)] font-semibold">
+                · {formatYen(totalDayPay)}
+              </span>
+            )}
           </div>
           {holiday && (
             <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/15 text-[11px] font-medium text-[var(--holiday-text)]">
@@ -397,25 +394,17 @@ export function DayDetailPanel({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-3 gap-2">
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  Start
-                  <input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
-                  />
-                </label>
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  End
-                  <input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
-                  />
-                </label>
+              <label className="flex items-center justify-between rounded-xl bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium cursor-pointer">
+                <span>All Day Shift</span>
+                <input
+                  type="checkbox"
+                  checked={isAllDay}
+                  onChange={(e) => setIsAllDay(e.target.checked)}
+                  className="w-4 h-4 accent-blue-500"
+                />
+              </label>
+
+              {isAllDay ? (
                 <label className="block text-[11px] text-[var(--text-secondary)]">
                   Break (min)
                   <input
@@ -427,7 +416,40 @@ export function DayDetailPanel({
                     className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
                   />
                 </label>
-              </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="block text-[11px] text-[var(--text-secondary)]">
+                    Start
+                    <input
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="block text-[11px] text-[var(--text-secondary)]">
+                    End
+                    <input
+                      type="time"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="block text-[11px] text-[var(--text-secondary)]">
+                    Break (min)
+                    <input
+                      type="number"
+                      min="0"
+                      step="5"
+                      value={breakMinutes}
+                      onChange={(e) => setBreakMinutes(Math.max(0, Number(e.target.value) || 0))}
+                      className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                    />
+                  </label>
+                </div>
+              )}
+
               <input
                 type="text"
                 value={location}
@@ -437,6 +459,14 @@ export function DayDetailPanel({
               />
             </>
           )}
+
+          <input
+            type="text"
+            value={entryNotes}
+            onChange={(e) => setEntryNotes(e.target.value)}
+            placeholder="Shift notes (optional)"
+            className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs"
+          />
 
           <button
             type="submit"
@@ -476,18 +506,19 @@ export function DayDetailPanel({
                 <span>{tmpl.title}</span>
               </button>
             ))}
-            {jobs
-              .filter((j) => !j.isArchived && j.endDate == null)
-              .map((j) => (
-              <button
-                key={`yuukyu-${j.id}`}
-                type="button"
-                onClick={() => void handleStampPaidLeave(j)}
-                className="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-teal-500/15 text-[var(--paid-leave)] border border-teal-500/35 hover:bg-teal-500/25 cursor-pointer"
-              >
-                + 有給 {jobs.filter((x) => !x.isArchived && x.endDate == null).length > 1 ? `(${j.name})` : ''}
-              </button>
-            ))}
+            {(() => {
+              const activePaidJobs = jobs.filter(isJobActive);
+              return activePaidJobs.map((j) => (
+                <button
+                  key={`yuukyu-${j.id}`}
+                  type="button"
+                  onClick={() => void handleStampPaidLeave(j)}
+                  className="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-teal-500/15 text-[var(--paid-leave)] border border-teal-500/35 hover:bg-teal-500/25 cursor-pointer"
+                >
+                  + 有給 {activePaidJobs.length > 1 ? `(${j.name})` : ''}
+                </button>
+              ));
+            })()}
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, CalendarRange, Pencil, Plus } from 'lucide-react';
 import { db } from '../db/database';
+import { isJobActive } from '../lib/dateUtils';
 import { getColorOption, renderBadgeIcon } from '../lib/icons';
 import {
   calculateJobLifetimeStats,
@@ -50,7 +51,7 @@ export function JobsPage() {
   const entries = allEntries ?? [];
 
   const activeJobs = useMemo(
-    () => jobs.filter((j) => !j.isArchived && j.endDate == null),
+    () => jobs.filter(isJobActive),
     [jobs]
   );
 

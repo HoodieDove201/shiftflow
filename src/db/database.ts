@@ -177,15 +177,17 @@ export async function setSetting<T>(key: string, value: T): Promise<void> {
   await db.appSettings.put({ key, value });
 }
 
+export const DEFAULT_EXPORT_PRESET_ID = '00000000-0000-7000-8000-000000000001';
+
 export async function ensureDefaultExportPreset(): Promise<ExportPreset> {
   const existing = (await db.exportPresets.toArray()).filter((p) => !p.deletedAt);
   if (existing.length > 0) return existing[0];
 
-  const now = nowIso();
+  const baseTs = '2026-01-01T00:00:00.000Z';
   const preset: ExportPreset = {
-    id: generateUuidV7(),
-    createdAt: now,
-    updatedAt: now,
+    id: DEFAULT_EXPORT_PRESET_ID,
+    createdAt: baseTs,
+    updatedAt: baseTs,
     deletedAt: null,
     name: 'Manager Format',
     jobId: null,
@@ -204,6 +206,22 @@ export async function ensureDefaultExportPreset(): Promise<ExportPreset> {
   };
   await db.exportPresets.put(preset);
   return preset;
+}
+
+export async function clearAllSyncedTables(): Promise<void> {
+  await db.transaction(
+    'rw',
+    [db.jobs, db.shiftTemplates, db.shiftEntries, db.dayNotes, db.exportPresets],
+    async () => {
+      await Promise.all([
+        db.jobs.clear(),
+        db.shiftTemplates.clear(),
+        db.shiftEntries.clear(),
+        db.dayNotes.clear(),
+        db.exportPresets.clear(),
+      ]);
+    }
+  );
 }
 
 export async function exportLocalSnapshot(): Promise<SyncSnapshot> {
@@ -226,16 +244,32 @@ export async function exportLocalSnapshot(): Promise<SyncSnapshot> {
   };
 }
 
-export async function applySnapshotToLocalDb(snapshot: SyncSnapshot): Promise<void> {
+export async function applySnapshotToLocalDb(
+  snapshot: Partial<SyncSnapshot>,
+  options?: { notify?: boolean }
+): Promise<void> {
   await db.transaction(
     'rw',
     [db.jobs, db.shiftTemplates, db.shiftEntries, db.dayNotes, db.exportPresets],
     async () => {
-      if (snapshot.jobs.length) await db.jobs.bulkPut(snapshot.jobs);
-      if (snapshot.shiftTemplates.length) await db.shiftTemplates.bulkPut(snapshot.shiftTemplates);
-      if (snapshot.shiftEntries.length) await db.shiftEntries.bulkPut(snapshot.shiftEntries);
-      if (snapshot.dayNotes.length) await db.dayNotes.bulkPut(snapshot.dayNotes);
-      if (snapshot.exportPresets.length) await db.exportPresets.bulkPut(snapshot.exportPresets);
+      if (Array.isArray(snapshot.jobs) && snapshot.jobs.length) {
+        await db.jobs.bulkPut(snapshot.jobs);
+      }
+      if (Array.isArray(snapshot.shiftTemplates) && snapshot.shiftTemplates.length) {
+        await db.shiftTemplates.bulkPut(snapshot.shiftTemplates);
+      }
+      if (Array.isArray(snapshot.shiftEntries) && snapshot.shiftEntries.length) {
+        await db.shiftEntries.bulkPut(snapshot.shiftEntries);
+      }
+      if (Array.isArray(snapshot.dayNotes) && snapshot.dayNotes.length) {
+        await db.dayNotes.bulkPut(snapshot.dayNotes);
+      }
+      if (Array.isArray(snapshot.exportPresets) && snapshot.exportPresets.length) {
+        await db.exportPresets.bulkPut(snapshot.exportPresets);
+      }
     }
   );
+  if (options?.notify) {
+    notifyMutation();
+  }
 }
