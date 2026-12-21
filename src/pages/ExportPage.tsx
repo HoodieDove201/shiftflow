@@ -7,6 +7,7 @@ import {
   saveExportPreset,
   softDeleteExportPreset,
 } from '../db/database';
+import { isJobActive } from '../lib/dateUtils';
 import { formatShiftExport } from '../lib/exportFormatter';
 import type {
   DayListMode,
@@ -23,7 +24,7 @@ export function ExportPage() {
     `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   );
   const [selectedPresetId, setSelectedPresetId] = useState<string>('');
-  const [selectedJobId, setSelectedJobId] = useState<string>('ALL');
+  const [selectedJobId, setSelectedJobId] = useState<string>('');
 
   // Editable draft fields (persisted into presets via Save/New)
   const [presetName, setPresetName] = useState('Manager Format');
@@ -77,7 +78,13 @@ export function ExportPage() {
   const applyPresetToDraft = (p: ExportPreset) => {
     setSelectedPresetId(p.id);
     setPresetName(p.name);
-    setSelectedJobId(p.jobId ?? 'ALL');
+    const availableJobs = jobs ?? [];
+    const fallbackJob = availableJobs.find(isJobActive) ?? availableJobs[0];
+    const nextJobId =
+      p.jobId && (jobs === undefined || availableJobs.some((j) => j.id === p.jobId))
+        ? p.jobId
+        : fallbackJob?.id ?? '';
+    setSelectedJobId(nextJobId);
     setHeaderTemplate(p.headerTemplate);
     setDayListMode(p.dayListMode);
     setDateFormat(p.dateFormat);
@@ -92,6 +99,19 @@ export function ExportPage() {
     setFooterText(p.footerText);
     setManualOutput(null);
   };
+
+  useEffect(() => {
+    if (jobs === undefined) return;
+    if (jobs.length === 0) {
+      if (selectedJobId !== '') setSelectedJobId('');
+      return;
+    }
+    const exists = jobs.some((j) => j.id === selectedJobId);
+    if (!selectedJobId || !exists) {
+      const preferred = jobs.find(isJobActive) ?? jobs[0];
+      setSelectedJobId(preferred.id);
+    }
+  }, [jobs, selectedJobId]);
 
   useEffect(() => {
     if (presets && presets.length > 0 && !selectedPresetId) {
@@ -116,7 +136,7 @@ export function ExportPage() {
       updatedAt: '',
       deletedAt: null,
       name: presetName,
-      jobId: selectedJobId === 'ALL' ? null : selectedJobId,
+      jobId: selectedJobId || null,
       headerTemplate,
       dayListMode,
       dateFormat,
@@ -155,7 +175,7 @@ export function ExportPage() {
         month,
         job: activeJob,
         preset: draftPreset,
-        entries: entries ?? [],
+        entries: activeJob ? entries ?? [] : [],
         templatesById,
         nextMonthRange: nextMonthEnabled
           ? { enabled: true, startDay: nextStartDay, endDay: nextEndDay }
@@ -183,7 +203,7 @@ export function ExportPage() {
       id: asNew ? undefined : currentPreset?.id,
       createdAt: asNew ? undefined : currentPreset?.createdAt,
       name: asNew ? `${cleanName}${currentPreset ? ' (Copy)' : ''}` : cleanName,
-      jobId: selectedJobId === 'ALL' ? null : selectedJobId,
+      jobId: selectedJobId || null,
       headerTemplate,
       dayListMode,
       dateFormat,
@@ -274,15 +294,19 @@ export function ExportPage() {
                   Job
                   <select
                     value={selectedJobId}
+                    disabled={(jobs ?? []).length === 0}
                     onChange={(e) => setSelectedJobId(e.target.value)}
-                    className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
+                    className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] disabled:opacity-50"
                   >
-                    <option value="ALL">All Jobs</option>
-                    {(jobs ?? []).map((j) => (
-                      <option key={j.id} value={j.id}>
-                        {j.name}
-                      </option>
-                    ))}
+                    {(jobs ?? []).length === 0 ? (
+                      <option value="">No jobs added</option>
+                    ) : (
+                      (jobs ?? []).map((j) => (
+                        <option key={j.id} value={j.id}>
+                          {j.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </label>
               </div>

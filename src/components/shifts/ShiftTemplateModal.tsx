@@ -29,8 +29,7 @@ export function ShiftTemplateModal({
   const [iconType, setIconType] = useState<TemplateIconType>('time');
   const [iconValue, setIconValue] = useState('sun');
   const [color, setColor] = useState(SHIFT_COLORS[0].hex);
-  const [isAllDay, setIsAllDay] = useState(false);
-  const [startTime, setStartTime] = useState('10:15');
+  const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('16:00');
   const [breakMinutes, setBreakMinutes] = useState(0);
   const [location, setLocation] = useState('');
@@ -49,9 +48,8 @@ export function ShiftTemplateModal({
       setIconType(initialTemplate.iconType);
       setIconValue(initialTemplate.iconValue);
       setColor(initialTemplate.color);
-      setIsAllDay(initialTemplate.isAllDay);
-      setStartTime(initialTemplate.startTime);
-      setEndTime(initialTemplate.endTime);
+      setStartTime(initialTemplate.startTime || '10:00');
+      setEndTime(initialTemplate.endTime || '16:00');
       setBreakMinutes(initialTemplate.breakMinutes);
       setLocation(initialTemplate.location);
       setExportTimeOverride(initialTemplate.exportTimeOverride ?? '');
@@ -63,8 +61,7 @@ export function ShiftTemplateModal({
       setIconType('time');
       setIconValue('sun');
       setColor(linkedJob?.color ?? SHIFT_COLORS[0].hex);
-      setIsAllDay(false);
-      setStartTime('10:15');
+      setStartTime('10:00');
       setEndTime('16:00');
       setBreakMinutes(0);
       setLocation('');
@@ -75,7 +72,7 @@ export function ShiftTemplateModal({
 
   if (!open) return null;
 
-  const duration = calculateShiftMinutes(startTime, endTime, breakMinutes, isAllDay);
+  const duration = calculateShiftMinutes(startTime, endTime, breakMinutes, false);
   const selectedColor = getColorOption(color);
 
   const handleSave = async (asCopy = false) => {
@@ -97,7 +94,7 @@ export function ShiftTemplateModal({
       iconType,
       iconValue,
       color,
-      isAllDay,
+      isAllDay: false,
       startTime,
       endTime,
       breakMinutes: Math.max(0, Math.round(breakMinutes)),
@@ -274,38 +271,26 @@ export function ShiftTemplateModal({
 
         {/* Times & Break */}
         <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-4 space-y-3">
-          <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
-            <span>All Day Shift</span>
-            <input
-              type="checkbox"
-              checked={isAllDay}
-              onChange={(e) => setIsAllDay(e.target.checked)}
-              className="w-4 h-4 accent-blue-500"
-            />
-          </label>
-
-          {!isAllDay && (
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-[11px] text-[var(--text-secondary)]">
-                Start Time
-                <input
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 text-sm tabular-nums"
-                />
-              </label>
-              <label className="block text-[11px] text-[var(--text-secondary)]">
-                End Time
-                <input
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 text-sm tabular-nums"
-                />
-              </label>
-            </div>
-          )}
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-[11px] text-[var(--text-secondary)]">
+              Start Time
+              <input
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 text-sm tabular-nums"
+              />
+            </label>
+            <label className="block text-[11px] text-[var(--text-secondary)]">
+              End Time
+              <input
+                type="time"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 text-sm tabular-nums"
+              />
+            </label>
+          </div>
 
           <div className="space-y-1.5">
             <span className="text-[11px] text-[var(--text-secondary)]">Break Time (minutes)</span>

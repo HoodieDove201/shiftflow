@@ -237,18 +237,18 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="Previous month"
-              className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-elevated)] cursor-pointer"
+              className="hidden lg:flex w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] items-center justify-center hover:bg-[var(--bg-elevated)] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight min-w-[92px] text-center">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight lg:min-w-[92px] text-left lg:text-center">
               {monthHeading}
             </h1>
             <button
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="Next month"
-              className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--bg-elevated)] cursor-pointer"
+              className="hidden lg:flex w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] items-center justify-center hover:bg-[var(--bg-elevated)] cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -288,6 +288,20 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
           notesByDate={notesByDate}
           onSelectDate={(d) => void handleSelectDate(d)}
           onRemoveEntryInPaint={(entry) => void softDeleteShiftEntry(entry.id)}
+          onSwipeMonth={shiftMonth}
+        />
+
+        {/* Paint Mode In-Flow Bottom Picker Dock (never blocks calendar dates) */}
+        <PaintDock
+          open={paintMode}
+          jobs={activeJobs}
+          templates={activeTemplates}
+          activeBrush={activeBrush}
+          paidLeaveJobId={paidLeaveJobId}
+          onChangePaidLeaveJobId={setPaidLeaveJobId}
+          onSelectBrush={setActiveBrush}
+          onOpenNewTemplate={() => setNewTemplateOpen(true)}
+          onClose={() => setPaintMode(false)}
         />
       </div>
 
@@ -329,19 +343,6 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
           <Pencil className="w-5 h-5" />
         </button>
       )}
-
-      {/* Paint Mode Floating Picker Dock */}
-      <PaintDock
-        open={paintMode}
-        jobs={activeJobs}
-        templates={activeTemplates}
-        activeBrush={activeBrush}
-        paidLeaveJobId={paidLeaveJobId}
-        onChangePaidLeaveJobId={setPaidLeaveJobId}
-        onSelectBrush={setActiveBrush}
-        onOpenNewTemplate={() => setNewTemplateOpen(true)}
-        onClose={() => setPaintMode(false)}
-      />
 
       {/* Mobile Day Detail Bottom Sheet */}
       {mobileSheetDate && !paintMode && (

@@ -48,8 +48,7 @@ export function DayDetailPanel({
   const [isPaidLeave, setIsPaidLeave] = useState(false);
   const [paidLeaveHours, setPaidLeaveHours] = useState('');
   const [paidLeavePayOverride, setPaidLeavePayOverride] = useState('');
-  const [isAllDay, setIsAllDay] = useState(false);
-  const [startTime, setStartTime] = useState('10:15');
+  const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('16:00');
   const [breakMinutes, setBreakMinutes] = useState(0);
   const [location, setLocation] = useState('');
@@ -92,8 +91,7 @@ export function DayDetailPanel({
     setPaidLeavePayOverride(
       entry.paidLeavePayOverride != null ? String(entry.paidLeavePayOverride) : ''
     );
-    setIsAllDay(entry.isAllDay);
-    setStartTime(entry.startTime ?? '10:15');
+    setStartTime(entry.startTime ?? '10:00');
     setEndTime(entry.endTime ?? '16:00');
     setBreakMinutes(entry.breakMinutes);
     setLocation(entry.location);
@@ -111,7 +109,6 @@ export function DayDetailPanel({
     setIsPaidLeave(false);
     setPaidLeaveHours('');
     setPaidLeavePayOverride('');
-    setIsAllDay(false);
     setStartTime('10:00');
     setEndTime('16:00');
     setBreakMinutes(0);
@@ -137,9 +134,9 @@ export function DayDetailPanel({
         isPaidLeave && paidLeavePayOverride.trim() !== ''
           ? Number(paidLeavePayOverride) || 0
           : null,
-      isAllDay: isPaidLeave ? false : isAllDay,
-      startTime: isPaidLeave || isAllDay ? null : startTime,
-      endTime: isPaidLeave || isAllDay ? null : endTime,
+      isAllDay: false,
+      startTime: isPaidLeave ? null : startTime,
+      endTime: isPaidLeave ? null : endTime,
       breakMinutes: isPaidLeave ? 0 : Math.max(0, breakMinutes),
       location: location.trim(),
       notes: entryNotes.trim(),
@@ -394,17 +391,25 @@ export function DayDetailPanel({
             </div>
           ) : (
             <>
-              <label className="flex items-center justify-between rounded-xl bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium cursor-pointer">
-                <span>All Day Shift</span>
-                <input
-                  type="checkbox"
-                  checked={isAllDay}
-                  onChange={(e) => setIsAllDay(e.target.checked)}
-                  className="w-4 h-4 accent-blue-500"
-                />
-              </label>
-
-              {isAllDay ? (
+              <div className="grid grid-cols-3 gap-2">
+                <label className="block text-[11px] text-[var(--text-secondary)]">
+                  Start
+                  <input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                  />
+                </label>
+                <label className="block text-[11px] text-[var(--text-secondary)]">
+                  End
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                  />
+                </label>
                 <label className="block text-[11px] text-[var(--text-secondary)]">
                   Break (min)
                   <input
@@ -416,39 +421,7 @@ export function DayDetailPanel({
                     className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
                   />
                 </label>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="block text-[11px] text-[var(--text-secondary)]">
-                    Start
-                    <input
-                      type="time"
-                      value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
-                      className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
-                    />
-                  </label>
-                  <label className="block text-[11px] text-[var(--text-secondary)]">
-                    End
-                    <input
-                      type="time"
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
-                    />
-                  </label>
-                  <label className="block text-[11px] text-[var(--text-secondary)]">
-                    Break (min)
-                    <input
-                      type="number"
-                      min="0"
-                      step="5"
-                      value={breakMinutes}
-                      onChange={(e) => setBreakMinutes(Math.max(0, Number(e.target.value) || 0))}
-                      className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
-                    />
-                  </label>
-                </div>
-              )}
+              </div>
 
               <input
                 type="text"

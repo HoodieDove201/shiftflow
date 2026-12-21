@@ -1,3 +1,4 @@
+import React, { useRef } from 'react';
 import { getColorOption } from '../../lib/icons';
 import { getJapaneseHoliday } from '../../lib/jpHolidays';
 import type { DayNote, ShiftEntry } from '../../types/models';
@@ -19,6 +20,7 @@ interface CalendarGridProps {
   notesByDate: Map<string, DayNote[]>;
   onSelectDate: (dateStr: string) => void;
   onRemoveEntryInPaint: (entry: ShiftEntry) => void;
+  onSwipeMonth?: (delta: -1 | 1) => void;
 }
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
@@ -56,12 +58,44 @@ export function CalendarGrid({
   notesByDate,
   onSelectDate,
   onRemoveEntryInPaint,
+  onSwipeMonth,
 }: CalendarGridProps) {
   const cells = buildMondayStartMonthCells(year, month);
   const weeksCount = cells.length / 7;
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const lastSwipeAtRef = useRef(0);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!onSwipeMonth || e.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!onSwipeMonth || !touchStartRef.current || e.changedTouches.length === 0) return;
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const elapsed = Date.now() - start.time;
+
+    if (elapsed <= 700 && Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+      lastSwipeAtRef.current = Date.now();
+      // Swipe UP (dy < 0) => next month (+1); Swipe DOWN (dy > 0) => previous month (-1)
+      onSwipeMonth(dy < 0 ? 1 : -1);
+    }
+  };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col select-none">
+    <div
+      className="flex-1 min-h-0 flex flex-col select-none overscroll-y-contain"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       {/* Weekday Header */}
       <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] shrink-0">
         {WEEKDAYS.map((w, idx) => (
@@ -98,7 +132,10 @@ export function CalendarGrid({
               key={cell.dateStr}
               role="button"
               tabIndex={0}
-              onClick={() => onSelectDate(cell.dateStr)}
+              onClick={() => {
+                if (Date.now() - lastSwipeAtRef.current < 350) return;
+                onSelectDate(cell.dateStr);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -112,7 +149,7 @@ export function CalendarGrid({
               }
               className={`border-r border-b border-[var(--border-subtle)] px-0.5 py-1 sm:p-1.5 flex flex-col gap-0.5 overflow-hidden transition cursor-pointer ${
                 !cell.inCurrentMonth ? 'opacity-35' : ''
-              } ${isSelected ? 'ring-1 ring-inset ring-blue-500 bg-blue-500/10' : ''} ${
+              } ${isSelected ? 'ring-2 ring-inset ring-blue-500 bg-blue-500/10 relative z-10' : ''} ${
                 !holiday && !isSelected ? 'hover:bg-[var(--bg-surface)]/70' : ''
               }`}
             >

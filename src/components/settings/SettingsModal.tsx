@@ -1,19 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Cloud,
-  Download,
   LogOut,
   Moon,
   RefreshCw,
   Sun,
-  Upload,
   X,
 } from 'lucide-react';
-import { applySnapshotToLocalDb, exportLocalSnapshot } from '../../db/database';
-import { getLocalTodayStr } from '../../lib/dateUtils';
 import { useSync } from '../../context/SyncContext';
-import type { SyncSnapshot } from '../../types/models';
 
 interface SettingsModalProps {
   open: boolean;
@@ -39,7 +34,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   const [clientIdInput, setClientIdInput] = useState(clientId);
   const [savedClientNotice, setSavedClientNotice] = useState(false);
-  const [backupMessage, setBackupMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setClientIdInput(clientId);
@@ -51,38 +45,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     await saveClientId(clientIdInput);
     setSavedClientNotice(true);
     window.setTimeout(() => setSavedClientNotice(false), 2000);
-  };
-
-  const handleExportJson = async () => {
-    const snapshot = await exportLocalSnapshot();
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `shiftflow-backup-${getLocalTodayStr()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setBackupMessage('JSON backup downloaded.');
-  };
-
-  const handleImportJson = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as SyncSnapshot;
-      if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.jobs)) {
-        throw new Error('Invalid ShiftFlow backup file.');
-      }
-      await applySnapshotToLocalDb(parsed, { notify: true });
-      setBackupMessage('Backup restored into local database.');
-    } catch (err) {
-      setBackupMessage(err instanceof Error ? err.message : 'Failed to import backup.');
-    } finally {
-      event.target.value = '';
-    }
   };
 
   return (
@@ -247,36 +209,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 </div>
               </label>
             </div>
-          )}
-        </section>
-
-        {/* Manual Local Backup */}
-        <section className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-4 space-y-3">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Local Backup (JSON)
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => void handleExportJson()}
-              className="h-10 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export JSON</span>
-            </button>
-            <label className="h-10 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs font-medium flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)] cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import JSON</span>
-              <input
-                type="file"
-                accept="application/json"
-                onChange={(e) => void handleImportJson(e)}
-                className="hidden"
-              />
-            </label>
-          </div>
-          {backupMessage && (
-            <p className="text-xs text-[var(--paid-leave)]">{backupMessage}</p>
           )}
         </section>
       </div>
