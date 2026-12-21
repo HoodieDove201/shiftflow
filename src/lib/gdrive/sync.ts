@@ -6,6 +6,12 @@ const SYNC_FILE_NAME = 'shiftflow-sync.json';
 const DRIVE_FILES_API = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
 
+interface DriveFileMeta {
+  id: string;
+  name?: string;
+  modifiedTime?: string;
+}
+
 function mergeCollection<T extends SyncRecord>(
   localItems: T[],
   remoteItems: T[]
@@ -101,12 +107,27 @@ export function mergeSnapshots(
   };
 }
 
-async function findSyncFileId(accessToken: string): Promise<string | null> {
+async function formatDriveError(res: Response, label: string): Promise<string> {
+  try {
+    const raw = await res.text();
+    if (raw) {
+      const parsed = JSON.parse(raw) as { error?: { message?: string } };
+      if (parsed?.error?.message) {
+        return `${label} (${res.status}): ${parsed.error.message}`;
+      }
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return `${label} (${res.status}).`;
+}
+
+async function listSyncFiles(accessToken: string): Promise<DriveFileMeta[]> {
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
     q: `name='${SYNC_FILE_NAME}' and trashed=false`,
     fields: 'files(id, name, modifiedTime)',
-    pageSize: '1',
+    pageSize: '25',
   });
 
   const res = await fetchWithTimeout(
@@ -114,7 +135,7 @@ async function findSyncFileId(accessToken: string): Promise<string | null> {
     {
       headers: { Authorization: `Bearer ${accessToken}` },
     },
-    15_000,
+    12_000,
     'Google Drive lookup'
   );
 
@@ -122,28 +143,42 @@ async function findSyncFileId(accessToken: string): Promise<string | null> {
     throw new Error('AUTH_EXPIRED');
   }
   if (!res.ok) {
-    throw new Error(`Google Drive lookup failed (${res.status}).`);
+    throw new Error(await formatDriveError(res, 'Google Drive lookup failed'));
   }
 
-  const data = (await res.json()) as { files?: Array<{ id: string }> };
-  return data.files?.[0]?.id ?? null;
+  const data = (await res.json()) as { files?: DriveFileMeta[] };
+  const files = data.files ?? [];
+  return files.slice().sort((a, b) => {
+    const tsB = b.modifiedTime ? Date.parse(b.modifiedTime) || 0 : 0;
+    const tsA = a.modifiedTime ? Date.parse(a.modifiedTime) || 0 : 0;
+    return tsB - tsA;
+  });
 }
 
-async function downloadSyncFile(accessToken: string, fileId: string): Promise<SyncSnapshot | null> {
+async function downloadSyncFile(
+  accessToken: string,
+  fileId: string
+): Promise<SyncSnapshot | null> {
   const res = await fetchWithTimeout(
     `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?alt=media`,
     {
       headers: { Authorization: `Bearer ${accessToken}` },
     },
-    15_000,
+    12_000,
     'Google Drive download'
   );
   if (res.status === 401) throw new Error('AUTH_EXPIRED');
-  if (!res.ok) throw new Error(`Google Drive download failed (${res.status}).`);
+  if (!res.ok) {
+    throw new Error(await formatDriveError(res, 'Google Drive download failed'));
+  }
 
   const text = await res.text();
   if (!text.trim()) return null;
-  return JSON.parse(text) as SyncSnapshot;
+  try {
+    return JSON.parse(text) as SyncSnapshot;
+  } catch {
+    return null;
+  }
 }
 
 async function createSyncFile(accessToken: string, snapshot: SyncSnapshot): Promise<string> {
@@ -180,7 +215,9 @@ async function createSyncFile(accessToken: string, snapshot: SyncSnapshot): Prom
   );
 
   if (res.status === 401) throw new Error('AUTH_EXPIRED');
-  if (!res.ok) throw new Error(`Google Drive upload failed (${res.status}).`);
+  if (!res.ok) {
+    throw new Error(await formatDriveError(res, 'Google Drive upload failed'));
+  }
   const data = (await res.json()) as { id: string };
   return data.id;
 }
@@ -204,7 +241,26 @@ async function updateSyncFile(
     'Google Drive update'
   );
   if (res.status === 401) throw new Error('AUTH_EXPIRED');
-  if (!res.ok) throw new Error(`Google Drive update failed (${res.status}).`);
+  if (!res.ok) {
+    throw new Error(await formatDriveError(res, 'Google Drive update failed'));
+  }
+}
+
+async function deleteDuplicateSyncFile(accessToken: string, fileId: string): Promise<void> {
+  try {
+    await fetchWithTimeout(
+      `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+      8_000,
+      'Google Drive cleanup',
+      1
+    );
+  } catch {
+    // Best-effort cleanup of duplicate appDataFolder files
+  }
 }
 
 export async function syncWithGoogleDrive(accessToken: string): Promise<{
@@ -213,30 +269,63 @@ export async function syncWithGoogleDrive(accessToken: string): Promise<{
   pushedChanges: boolean;
 }> {
   const local = await exportLocalSnapshot();
-  const fileId = await findSyncFileId(accessToken);
+  const files = await listSyncFiles(accessToken);
 
-  if (!fileId) {
+  if (files.length === 0) {
     await createSyncFile(accessToken, local);
     return { syncedAt: new Date().toISOString(), pulledChanges: false, pushedChanges: true };
   }
 
-  const remote = await downloadSyncFile(accessToken, fileId);
-  if (!remote) {
-    await updateSyncFile(accessToken, fileId, local);
+  const primaryFileId = files[0].id;
+  const duplicateFiles = files.slice(1);
+  const downloadedSnapshots = await Promise.all(
+    files.map((file) => downloadSyncFile(accessToken, file.id))
+  );
+
+  const validRemoteSnapshots = downloadedSnapshots.filter(
+    (snap): snap is SyncSnapshot => snap !== null && typeof snap === 'object'
+  );
+
+  if (validRemoteSnapshots.length === 0) {
+    await updateSyncFile(accessToken, primaryFileId, local);
+    if (duplicateFiles.length > 0) {
+      await Promise.all(
+        duplicateFiles.map((dup) => deleteDuplicateSyncFile(accessToken, dup.id))
+      );
+    }
     return { syncedAt: new Date().toISOString(), pulledChanges: false, pushedChanges: true };
   }
 
-  const { merged, localChanged, remoteChanged } = mergeSnapshots(local, remote);
+  let combinedRemote = validRemoteSnapshots[0];
+  let consolidatedAcrossDuplicates = false;
+  for (let i = 1; i < validRemoteSnapshots.length; i += 1) {
+    const step = mergeSnapshots(combinedRemote, validRemoteSnapshots[i]);
+    combinedRemote = step.merged;
+    if (step.localChanged || step.remoteChanged) {
+      consolidatedAcrossDuplicates = true;
+    }
+  }
+
+  const { merged, localChanged, remoteChanged } = mergeSnapshots(local, combinedRemote);
   if (localChanged) {
     await applySnapshotToLocalDb(merged);
   }
-  if (remoteChanged) {
-    await updateSyncFile(accessToken, fileId, merged);
+
+  const shouldPush =
+    remoteChanged || consolidatedAcrossDuplicates || downloadedSnapshots[0] === null;
+  if (shouldPush) {
+    await updateSyncFile(accessToken, primaryFileId, merged);
+  }
+
+  if (duplicateFiles.length > 0) {
+    await Promise.all(
+      duplicateFiles.map((dup) => deleteDuplicateSyncFile(accessToken, dup.id))
+    );
   }
 
   return {
     syncedAt: new Date().toISOString(),
     pulledChanges: localChanged,
-    pushedChanges: remoteChanged,
+    pushedChanges: shouldPush,
   };
 }

@@ -18,6 +18,7 @@ import type { GoogleAccountProfile, ThemeMode } from '../types/models';
 export type SyncStatus =
   | 'local'
   | 'idle'
+  | 'pending'
   | 'syncing'
   | 'synced'
   | 'needs_reconnect'
@@ -31,6 +32,7 @@ interface SyncContextValue {
   clientId: string;
   hasEnvClientId: boolean;
   syncStatus: SyncStatus;
+  hasUnsyncedChanges: boolean;
   lastSyncAt: string | null;
   errorMessage: string | null;
   theme: ThemeMode;
@@ -51,6 +53,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<GoogleAccountProfile | null>(null);
   const [storedClientId, setStoredClientId] = useState('');
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [theme, setThemeState] = useState<ThemeMode>('dark');
@@ -59,30 +62,60 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const effectiveClientId = envClientId || storedClientId;
 
   const isSyncingRef = useRef(false);
+  const pendingResyncRef = useRef(false);
+  const hasUnsyncedChangesRef = useRef(false);
+  const mutationSeqRef = useRef(0);
   const syncRunIdRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
+  const followUpTimerRef = useRef<number | null>(null);
   const lastSyncAtRef = useRef<string | null>(null);
 
   const runSyncWithToken = useCallback(async (token: string) => {
-    if (isSyncingRef.current) return;
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+
+    if (isSyncingRef.current) {
+      pendingResyncRef.current = true;
+      return;
+    }
+
     const runId = ++syncRunIdRef.current;
+    const seqAtStart = mutationSeqRef.current;
     isSyncingRef.current = true;
+    pendingResyncRef.current = false;
     setSyncStatus('syncing');
     setErrorMessage(null);
     let watchdogId: number | null = null;
+    let shouldFollowUp = false;
+
     try {
       const watchdog = new Promise<never>((_resolve, reject) => {
         watchdogId = window.setTimeout(() => {
           reject(new Error('Sync timed out. Tap Retry to sync again.'));
-        }, 20_000);
+        }, 30_000);
       });
       const res = await Promise.race([syncWithGoogleDrive(token), watchdog]);
       if (syncRunIdRef.current !== runId) return;
+
       setLastSyncAt(res.syncedAt);
       lastSyncAtRef.current = res.syncedAt;
       await setSetting('lastSyncAt', res.syncedAt);
       if (syncRunIdRef.current !== runId) return;
-      setSyncStatus('synced');
+
+      const mutatedDuringSync =
+        mutationSeqRef.current !== seqAtStart || pendingResyncRef.current;
+
+      if (mutatedDuringSync) {
+        shouldFollowUp = true;
+        setSyncStatus('pending');
+      } else {
+        hasUnsyncedChangesRef.current = false;
+        setHasUnsyncedChanges(false);
+        void setSetting('hasUnsyncedChanges', false);
+        setSyncStatus('synced');
+      }
     } catch (err) {
       if (syncRunIdRef.current !== runId) return;
       const msg = err instanceof Error ? err.message : 'Sync failed';
@@ -99,6 +132,26 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (watchdogId !== null) window.clearTimeout(watchdogId);
       if (syncRunIdRef.current === runId) {
         isSyncingRef.current = false;
+        if (shouldFollowUp || pendingResyncRef.current) {
+          pendingResyncRef.current = false;
+          const nextToken = getActiveAccessToken();
+          if (nextToken && navigator.onLine) {
+            if (followUpTimerRef.current !== null) {
+              window.clearTimeout(followUpTimerRef.current);
+            }
+            followUpTimerRef.current = window.setTimeout(() => {
+              followUpTimerRef.current = null;
+              const freshToken = getActiveAccessToken();
+              if (freshToken && navigator.onLine) {
+                void runSyncWithToken(freshToken);
+              } else if (!freshToken) {
+                setSyncStatus('needs_reconnect');
+              }
+            }, 150);
+          } else if (!nextToken) {
+            setSyncStatus('needs_reconnect');
+          }
+        }
       }
     }
   }, []);
@@ -107,14 +160,21 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     let startupSyncTimer: number | null = null;
     (async () => {
-      const [savedAccount, savedDismissed, savedClient, savedLastSync, savedTheme] =
-        await Promise.all([
-          getSetting<GoogleAccountProfile | null>('googleAccount', null),
-          getSetting<boolean>('onboardingDismissed', false),
-          getSetting<string>('googleClientId', ''),
-          getSetting<string | null>('lastSyncAt', null),
-          getSetting<ThemeMode>('theme', 'dark'),
-        ]);
+      const [
+        savedAccount,
+        savedDismissed,
+        savedClient,
+        savedLastSync,
+        savedTheme,
+        savedUnsynced,
+      ] = await Promise.all([
+        getSetting<GoogleAccountProfile | null>('googleAccount', null),
+        getSetting<boolean>('onboardingDismissed', false),
+        getSetting<string>('googleClientId', ''),
+        getSetting<string | null>('lastSyncAt', null),
+        getSetting<ThemeMode>('theme', 'dark'),
+        getSetting<boolean>('hasUnsyncedChanges', false),
+      ]);
 
       if (!active) return;
       setAccount(savedAccount);
@@ -122,6 +182,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setStoredClientId(savedClient);
       setLastSyncAt(savedLastSync);
       lastSyncAtRef.current = savedLastSync;
+      hasUnsyncedChangesRef.current = savedUnsynced;
+      setHasUnsyncedChanges(savedUnsynced);
       setThemeState(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
       if (savedAccount) {
@@ -130,11 +192,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         } else {
           const existingToken = getActiveAccessToken();
           if (existingToken) {
-            setSyncStatus('idle');
+            setSyncStatus(savedUnsynced ? 'pending' : 'idle');
             setReady(true);
             startupSyncTimer = window.setTimeout(() => {
               if (active) void runSyncWithToken(existingToken);
-            }, 300);
+            }, 250);
             return;
           }
           setSyncStatus('needs_reconnect');
@@ -182,6 +244,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           lastSyncedEmail.toLowerCase() !== profile.email.toLowerCase()
         ) {
           await clearAllSyncedTables();
+          hasUnsyncedChangesRef.current = false;
+          setHasUnsyncedChanges(false);
+          await setSetting('hasUnsyncedChanges', false);
         }
         setAccount(profile);
         setOnboardingDone(true);
@@ -237,6 +302,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const cancelSync = useCallback(() => {
     syncRunIdRef.current += 1;
     isSyncingRef.current = false;
+    pendingResyncRef.current = false;
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    if (followUpTimerRef.current !== null) {
+      window.clearTimeout(followUpTimerRef.current);
+      followUpTimerRef.current = null;
+    }
     setErrorMessage(null);
     setSyncStatus(account ? (getActiveAccessToken() ? 'idle' : 'needs_reconnect') : 'local');
   }, [account]);
@@ -244,6 +318,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     syncRunIdRef.current += 1;
     isSyncingRef.current = false;
+    pendingResyncRef.current = false;
+    hasUnsyncedChangesRef.current = false;
+    setHasUnsyncedChanges(false);
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    if (followUpTimerRef.current !== null) {
+      window.clearTimeout(followUpTimerRef.current);
+      followUpTimerRef.current = null;
+    }
     clearAccessToken();
     setAccount(null);
     setOnboardingDone(false);
@@ -255,33 +340,92 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setSetting('googleAccount', null),
       setSetting('onboardingDismissed', false),
       setSetting('lastSyncAt', null),
+      setSetting('hasUnsyncedChanges', false),
     ]);
   }, []);
 
-  // Auto-sync (2s debounced) whenever local Dexie data changes and a Google token is active
+  // Auto-sync (600ms debounced + queued re-sync) whenever local Dexie data mutates
   useEffect(() => {
     const unsubscribe = onLocalDataMutated(() => {
-      if (!account || !navigator.onLine) return;
+      mutationSeqRef.current += 1;
+      if (!account) return;
+
+      hasUnsyncedChangesRef.current = true;
+      setHasUnsyncedChanges(true);
+      void setSetting('hasUnsyncedChanges', true);
+
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+
       const token = getActiveAccessToken();
       if (!token) {
         setSyncStatus('needs_reconnect');
         return;
       }
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+
+      if (isSyncingRef.current) {
+        pendingResyncRef.current = true;
+        return;
+      }
+
+      setSyncStatus('pending');
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+      }
       debounceRef.current = window.setTimeout(() => {
+        debounceRef.current = null;
+        if (!navigator.onLine) {
+          setSyncStatus('offline');
+          return;
+        }
         const activeToken = getActiveAccessToken();
         if (activeToken) {
           void runSyncWithToken(activeToken);
+        } else {
+          setSyncStatus('needs_reconnect');
         }
-      }, 2000);
+      }, 600);
     });
     return () => {
       unsubscribe();
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
     };
   }, [account, runSyncWithToken]);
 
+  // Online/offline, window focus, visibility flush/pull, and periodic visible auto-pull
   useEffect(() => {
+    const flushPendingBeforeHide = () => {
+      if (!account || !navigator.onLine) return;
+      if (!hasUnsyncedChangesRef.current && debounceRef.current === null) return;
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      const token = getActiveAccessToken();
+      if (token) {
+        void runSyncWithToken(token);
+      }
+    };
+
+    const maybeAutoPull = (minElapsedMs: number) => {
+      if (document.visibilityState !== 'visible' || !account || !navigator.onLine) return;
+      const token = getActiveAccessToken();
+      if (!token) {
+        setSyncStatus('needs_reconnect');
+        return;
+      }
+      if (isSyncingRef.current) return;
+      const lastMs = lastSyncAtRef.current ? Date.parse(lastSyncAtRef.current) || 0 : 0;
+      if (hasUnsyncedChangesRef.current || Date.now() - lastMs > minElapsedMs) {
+        void runSyncWithToken(token);
+      }
+    };
+
     const onOnline = () => {
       if (!account) return;
       const token = getActiveAccessToken();
@@ -291,27 +435,41 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setSyncStatus('needs_reconnect');
       }
     };
+
     const onOffline = () => {
       if (account) setSyncStatus('offline');
     };
+
     const onVisibilityChange = () => {
-      if (document.visibilityState !== 'visible' || !account || !navigator.onLine) return;
-      const token = getActiveAccessToken();
-      if (!token) {
-        setSyncStatus('needs_reconnect');
-        return;
-      }
-      const lastMs = lastSyncAtRef.current ? Date.parse(lastSyncAtRef.current) || 0 : 0;
-      if (Date.now() - lastMs > 30_000) {
-        void runSyncWithToken(token);
+      if (document.visibilityState === 'hidden') {
+        flushPendingBeforeHide();
+      } else if (document.visibilityState === 'visible') {
+        maybeAutoPull(3_000);
       }
     };
+
+    const onWindowFocus = () => {
+      maybeAutoPull(3_000);
+    };
+
+    const pollIntervalId = account
+      ? window.setInterval(() => {
+          maybeAutoPull(20_000);
+        }, 25_000)
+      : null;
+
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('pagehide', flushPendingBeforeHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
+      if (pollIntervalId !== null) window.clearInterval(pollIntervalId);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('pagehide', flushPendingBeforeHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [account, runSyncWithToken]);
@@ -325,6 +483,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         clientId: effectiveClientId,
         hasEnvClientId: Boolean(envClientId),
         syncStatus,
+        hasUnsyncedChanges,
         lastSyncAt,
         errorMessage,
         theme,

@@ -10,7 +10,7 @@ const DRIVE_SCOPES = [
 
 interface TokenResponse {
   access_token?: string;
-  expires_in?: number;
+  expires_in?: number | string;
   error?: string;
   error_description?: string;
 }
@@ -246,7 +246,9 @@ export async function requestGoogleAccessToken(
           return;
         }
         cachedAccessToken = resp.access_token;
-        const expiresSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3600;
+        const parsedExpires = Number(resp.expires_in);
+        const expiresSec =
+          Number.isFinite(parsedExpires) && parsedExpires > 0 ? parsedExpires : 3600;
         tokenExpiresAtMs = Date.now() + expiresSec * 1000;
         persistToken(resp.access_token, tokenExpiresAtMs);
         finishResolve(resp.access_token);

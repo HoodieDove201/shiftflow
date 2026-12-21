@@ -36,7 +36,7 @@ export function AppShell({
   onOpenSettings,
   children,
 }: AppShellProps) {
-  const { account, syncStatus, syncNow } = useSync();
+  const { account, syncStatus, hasUnsyncedChanges, syncNow } = useSync();
 
   const renderSyncPill = () => {
     if (!account) {
@@ -48,21 +48,27 @@ export function AppShell({
           title="Connect Google Drive Sync"
         >
           <CloudOff className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Local</span>
+          <span>Local</span>
         </button>
       );
     }
 
-    if (syncStatus === 'syncing') {
+    if (syncStatus === 'syncing' || syncStatus === 'pending') {
       return (
         <button
           type="button"
-          onClick={onOpenSettings}
+          onClick={
+            syncStatus === 'pending' ? () => void syncNow(true) : onOpenSettings
+          }
           className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 cursor-pointer"
-          title="Syncing — tap to view or cancel"
+          title={
+            syncStatus === 'pending'
+              ? 'Saving changes to Google Drive...'
+              : 'Syncing — tap to view or cancel'
+          }
         >
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span className="hidden sm:inline">Syncing</span>
+          <span>{syncStatus === 'pending' ? 'Saving...' : 'Syncing'}</span>
         </button>
       );
     }
@@ -81,16 +87,16 @@ export function AppShell({
       );
     }
 
-    if (syncStatus === 'synced') {
+    if (syncStatus === 'synced' || syncStatus === 'idle') {
       return (
         <button
           type="button"
           onClick={() => void syncNow(true)}
           className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 cursor-pointer"
-          title={`Synced with ${account.email}`}
+          title={`Synced with ${account.email} — tap to refresh`}
         >
           <Cloud className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Synced</span>
+          <span>{syncStatus === 'idle' ? 'Sync' : 'Synced'}</span>
         </button>
       );
     }
@@ -100,11 +106,13 @@ export function AppShell({
         <button
           type="button"
           onClick={() => void syncNow(true)}
-          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer"
-          title="Tap to refresh Google Drive sync"
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 cursor-pointer ${
+            hasUnsyncedChanges ? 'ring-1 ring-amber-400/50' : ''
+          }`}
+          title="Tap to refresh Google session and sync shifts"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Reconnect</span>
+          <span>{hasUnsyncedChanges ? 'Tap to Sync' : 'Reconnect'}</span>
         </button>
       );
     }
@@ -112,12 +120,12 @@ export function AppShell({
     return (
       <button
         type="button"
-        onClick={onOpenSettings}
+        onClick={() => void syncNow(true)}
         className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
-        title={account.email}
+        title={`${account.email} (Offline)`}
       >
-        <Cloud className="w-3.5 h-3.5" />
-        <span className="hidden sm:inline">Offline</span>
+        <CloudOff className="w-3.5 h-3.5" />
+        <span>Offline</span>
       </button>
     );
   };
@@ -173,9 +181,9 @@ export function AppShell({
             <Cloud className="w-5 h-5 text-[var(--text-secondary)]" />
             <span
               className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
-                syncStatus === 'synced'
+                syncStatus === 'synced' || syncStatus === 'idle'
                   ? 'bg-emerald-400'
-                  : syncStatus === 'syncing'
+                  : syncStatus === 'syncing' || syncStatus === 'pending'
                   ? 'bg-blue-400 animate-pulse'
                   : syncStatus === 'error'
                   ? 'bg-red-400'
