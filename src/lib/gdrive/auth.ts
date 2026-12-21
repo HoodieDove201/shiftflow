@@ -1,4 +1,5 @@
 import type { GoogleAccountProfile } from '../../types/models';
+import { fetchWithTimeout } from './http';
 
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 const DRIVE_SCOPES = [
@@ -173,22 +174,85 @@ export async function requestGoogleAccessToken(
   }
 
   return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    let sawBlurOrHidden = false;
+    let focusGraceTimerId: number | null = null;
+
+    const cleanup = () => {
+      window.clearTimeout(safetyTimeoutId);
+      if (focusGraceTimerId !== null) {
+        window.clearTimeout(focusGraceTimerId);
+        focusGraceTimerId = null;
+      }
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+
+    const finishResolve = (token: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(token);
+    };
+
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onBlur = () => {
+      sawBlurOrHidden = true;
+      if (focusGraceTimerId !== null) {
+        window.clearTimeout(focusGraceTimerId);
+        focusGraceTimerId = null;
+      }
+    };
+
+    const onFocus = () => {
+      if (!sawBlurOrHidden || settled) return;
+      if (focusGraceTimerId !== null) {
+        window.clearTimeout(focusGraceTimerId);
+      }
+      focusGraceTimerId = window.setTimeout(() => {
+        finishReject(new Error('Google sign-in popup closed without completing. Tap Reconnect to try again.'));
+      }, 2500);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        onBlur();
+      } else if (document.visibilityState === 'visible') {
+        onFocus();
+      }
+    };
+
+    const safetyTimeoutId = window.setTimeout(() => {
+      finishReject(new Error('Google sign-in timed out. Check if a popup was blocked and tap Reconnect.'));
+    }, 45_000);
+
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     const tokenClient = oauth2.initTokenClient({
       client_id: cleanId,
       scope: DRIVE_SCOPES,
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
-          reject(new Error(resp.error_description || resp.error || 'Google sign-in was cancelled.'));
+          finishReject(new Error(resp.error_description || resp.error || 'Google sign-in was cancelled.'));
           return;
         }
         cachedAccessToken = resp.access_token;
         const expiresSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3600;
         tokenExpiresAtMs = Date.now() + expiresSec * 1000;
         persistToken(resp.access_token, tokenExpiresAtMs);
-        resolve(resp.access_token);
+        finishResolve(resp.access_token);
       },
       error_callback: (err) => {
-        reject(new Error(err.message || err.type || 'Google sign-in popup closed or blocked.'));
+        finishReject(new Error(err.message || err.type || 'Google sign-in popup closed or blocked.'));
       },
     });
 
@@ -200,9 +264,14 @@ export async function requestGoogleAccessToken(
 }
 
 export async function fetchGoogleProfile(accessToken: string): Promise<GoogleAccountProfile> {
-  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  const res = await fetchWithTimeout(
+    'https://www.googleapis.com/oauth2/v3/userinfo',
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+    15_000,
+    'Google profile lookup'
+  );
 
   if (res.ok) {
     const data = (await res.json()) as {
@@ -220,11 +289,13 @@ export async function fetchGoogleProfile(accessToken: string): Promise<GoogleAcc
   }
 
   // Fallback to Drive about endpoint
-  const driveRes = await fetch(
+  const driveRes = await fetchWithTimeout(
     'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)',
     {
       headers: { Authorization: `Bearer ${accessToken}` },
-    }
+    },
+    15_000,
+    'Google Drive profile lookup'
   );
   if (!driveRes.ok) {
     throw new Error('Could not fetch Google account profile.');

@@ -39,6 +39,7 @@ interface SyncContextValue {
   connectGoogle: (overrideClientId?: string) => Promise<boolean>;
   continueOffline: () => Promise<void>;
   syncNow: (interactiveIfNeeded?: boolean) => Promise<void>;
+  cancelSync: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -58,21 +59,32 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const effectiveClientId = envClientId || storedClientId;
 
   const isSyncingRef = useRef(false);
+  const syncRunIdRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
   const lastSyncAtRef = useRef<string | null>(null);
 
   const runSyncWithToken = useCallback(async (token: string) => {
     if (isSyncingRef.current) return;
+    const runId = ++syncRunIdRef.current;
     isSyncingRef.current = true;
     setSyncStatus('syncing');
     setErrorMessage(null);
+    let watchdogId: number | null = null;
     try {
-      const res = await syncWithGoogleDrive(token);
+      const watchdog = new Promise<never>((_resolve, reject) => {
+        watchdogId = window.setTimeout(() => {
+          reject(new Error('Sync timed out. Tap Retry to sync again.'));
+        }, 20_000);
+      });
+      const res = await Promise.race([syncWithGoogleDrive(token), watchdog]);
+      if (syncRunIdRef.current !== runId) return;
       setLastSyncAt(res.syncedAt);
       lastSyncAtRef.current = res.syncedAt;
       await setSetting('lastSyncAt', res.syncedAt);
+      if (syncRunIdRef.current !== runId) return;
       setSyncStatus('synced');
     } catch (err) {
+      if (syncRunIdRef.current !== runId) return;
       const msg = err instanceof Error ? err.message : 'Sync failed';
       if (msg === 'AUTH_EXPIRED') {
         clearAccessToken();
@@ -84,12 +96,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setErrorMessage(msg);
       }
     } finally {
-      isSyncingRef.current = false;
+      if (watchdogId !== null) window.clearTimeout(watchdogId);
+      if (syncRunIdRef.current === runId) {
+        isSyncingRef.current = false;
+      }
     }
   }, []);
 
   useEffect(() => {
     let active = true;
+    let startupSyncTimer: number | null = null;
     (async () => {
       const [savedAccount, savedDismissed, savedClient, savedLastSync, savedTheme] =
         await Promise.all([
@@ -114,9 +130,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         } else {
           const existingToken = getActiveAccessToken();
           if (existingToken) {
-            setSyncStatus('syncing');
+            setSyncStatus('idle');
             setReady(true);
-            void runSyncWithToken(existingToken);
+            startupSyncTimer = window.setTimeout(() => {
+              if (active) void runSyncWithToken(existingToken);
+            }, 300);
             return;
           }
           setSyncStatus('needs_reconnect');
@@ -128,6 +146,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     })();
     return () => {
       active = false;
+      if (startupSyncTimer !== null) window.clearTimeout(startupSyncTimer);
     };
   }, [runSyncWithToken]);
 
@@ -153,7 +172,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setSyncStatus('syncing');
       try {
         const token = await requestGoogleAccessToken(idToUse, {
-          prompt: account ? '' : 'select_account',
+          prompt: 'select_account',
           loginHint: account?.email,
         });
         const profile = await fetchGoogleProfile(token);
@@ -215,7 +234,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     [account, connectGoogle, effectiveClientId, runSyncWithToken]
   );
 
+  const cancelSync = useCallback(() => {
+    syncRunIdRef.current += 1;
+    isSyncingRef.current = false;
+    setErrorMessage(null);
+    setSyncStatus(account ? (getActiveAccessToken() ? 'idle' : 'needs_reconnect') : 'local');
+  }, [account]);
+
   const signOut = useCallback(async () => {
+    syncRunIdRef.current += 1;
+    isSyncingRef.current = false;
     clearAccessToken();
     setAccount(null);
     setOnboardingDone(false);
@@ -305,6 +333,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         connectGoogle,
         continueOffline,
         syncNow,
+        cancelSync,
         signOut,
       }}
     >

@@ -1,5 +1,6 @@
 import { applySnapshotToLocalDb, exportLocalSnapshot } from '../../db/database';
 import type { SyncRecord, SyncSnapshot } from '../../types/models';
+import { fetchWithTimeout } from './http';
 
 const SYNC_FILE_NAME = 'shiftflow-sync.json';
 const DRIVE_FILES_API = 'https://www.googleapis.com/drive/v3/files';
@@ -108,9 +109,14 @@ async function findSyncFileId(accessToken: string): Promise<string | null> {
     pageSize: '1',
   });
 
-  const res = await fetch(`${DRIVE_FILES_API}?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  const res = await fetchWithTimeout(
+    `${DRIVE_FILES_API}?${params.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+    15_000,
+    'Google Drive lookup'
+  );
 
   if (res.status === 401) {
     throw new Error('AUTH_EXPIRED');
@@ -124,9 +130,14 @@ async function findSyncFileId(accessToken: string): Promise<string | null> {
 }
 
 async function downloadSyncFile(accessToken: string, fileId: string): Promise<SyncSnapshot | null> {
-  const res = await fetch(`${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?alt=media`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  const res = await fetchWithTimeout(
+    `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?alt=media`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+    15_000,
+    'Google Drive download'
+  );
   if (res.status === 401) throw new Error('AUTH_EXPIRED');
   if (!res.ok) throw new Error(`Google Drive download failed (${res.status}).`);
 
@@ -154,14 +165,19 @@ async function createSyncFile(accessToken: string, snapshot: SyncSnapshot): Prom
     `--${boundary}--`,
   ].join('\r\n');
 
-  const res = await fetch(`${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': `multipart/related; boundary=${boundary}`,
+  const res = await fetchWithTimeout(
+    `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
     },
-    body,
-  });
+    15_000,
+    'Google Drive upload'
+  );
 
   if (res.status === 401) throw new Error('AUTH_EXPIRED');
   if (!res.ok) throw new Error(`Google Drive upload failed (${res.status}).`);
@@ -174,7 +190,7 @@ async function updateSyncFile(
   fileId: string,
   snapshot: SyncSnapshot
 ): Promise<void> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${DRIVE_UPLOAD_API}/${encodeURIComponent(fileId)}?uploadType=media`,
     {
       method: 'PATCH',
@@ -183,7 +199,9 @@ async function updateSyncFile(
         'Content-Type': 'application/json; charset=UTF-8',
       },
       body: JSON.stringify(snapshot),
-    }
+    },
+    15_000,
+    'Google Drive update'
   );
   if (res.status === 401) throw new Error('AUTH_EXPIRED');
   if (!res.ok) throw new Error(`Google Drive update failed (${res.status}).`);

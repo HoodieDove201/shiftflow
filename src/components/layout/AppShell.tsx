@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertCircle,
   BarChart3,
   Briefcase,
   CalendarDays,
@@ -54,10 +55,29 @@ export function AppShell({
 
     if (syncStatus === 'syncing') {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-blue-500/15 text-blue-400">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 cursor-pointer"
+          title="Syncing — tap to view or cancel"
+        >
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           <span className="hidden sm:inline">Syncing</span>
-        </span>
+        </button>
+      );
+    }
+
+    if (syncStatus === 'error') {
+      return (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer"
+          title="Sync failed — tap to inspect or retry"
+        >
+          <AlertCircle className="w-3.5 h-3.5" />
+          <span>Sync Error</span>
+        </button>
       );
     }
 
@@ -157,6 +177,8 @@ export function AppShell({
                   ? 'bg-emerald-400'
                   : syncStatus === 'syncing'
                   ? 'bg-blue-400 animate-pulse'
+                  : syncStatus === 'error'
+                  ? 'bg-red-400'
                   : syncStatus === 'needs_reconnect'
                   ? 'bg-amber-400'
                   : 'bg-zinc-500'

@@ -33,6 +33,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     saveClientId,
     connectGoogle,
     syncNow,
+    cancelSync,
     signOut,
   } = useSync();
 
@@ -166,15 +167,31 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 </div>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  disabled={syncStatus === 'syncing'}
                   onClick={() => void syncNow(true)}
-                  className="flex-1 h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 min-w-[130px] h-10 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-70 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>{syncStatus === 'needs_reconnect' ? 'Reconnect & Sync' : 'Sync Now'}</span>
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                  <span>
+                    {syncStatus === 'syncing'
+                      ? 'Syncing...'
+                      : syncStatus === 'needs_reconnect'
+                      ? 'Reconnect & Sync'
+                      : 'Sync Now'}
+                  </span>
                 </button>
+                {syncStatus === 'syncing' && (
+                  <button
+                    type="button"
+                    onClick={cancelSync}
+                    className="h-10 px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs font-medium text-amber-400 hover:bg-amber-500/25 cursor-pointer"
+                  >
+                    Cancel / Reset
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void signOut()}
