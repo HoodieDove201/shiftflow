@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { WelcomeGate } from './components/auth/WelcomeGate';
 import { AppShell } from './components/layout/AppShell';
 import { SettingsModal } from './components/settings/SettingsModal';
@@ -18,9 +19,7 @@ function ShiftFlowRoot() {
   if (!ready) {
     return (
       <div className="min-h-dvh w-full bg-[var(--bg-canvas)] flex items-center justify-center">
-        <div className="w-10 h-10 rounded-2xl overflow-hidden animate-pulse">
-          <img src="/icon.svg" alt="ShiftFlow" className="w-full h-full" />
-        </div>
+        <Loader2 className="w-7 h-7 animate-spin text-blue-400" />
       </div>
     );
   }
@@ -37,12 +36,15 @@ function ShiftFlowRoot() {
         onOpenSettings={() => setSettingsOpen(true)}
       >
         {activeTab === 'calendar' && (
-          <CalendarPage onNavigateToJobs={() => setActiveTab('jobs')} />
+          <CalendarPage
+            onNavigateToJobs={() => setActiveTab('jobs')}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
         )}
-        {activeTab === 'shifts' && <ShiftsPage />}
-        {activeTab === 'jobs' && <JobsPage />}
-        {activeTab === 'export' && <ExportPage />}
-        {activeTab === 'reports' && <ReportsPage />}
+        {activeTab === 'shifts' && <ShiftsPage onOpenSettings={() => setSettingsOpen(true)} />}
+        {activeTab === 'jobs' && <JobsPage onOpenSettings={() => setSettingsOpen(true)} />}
+        {activeTab === 'export' && <ExportPage onOpenSettings={() => setSettingsOpen(true)} />}
+        {activeTab === 'reports' && <ReportsPage onOpenSettings={() => setSettingsOpen(true)} />}
       </AppShell>
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

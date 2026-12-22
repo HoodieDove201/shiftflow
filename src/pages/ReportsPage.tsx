@@ -8,8 +8,13 @@ import {
   formatMinutesToHoursLabel,
   formatYen,
 } from '../lib/salary';
+import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
 
-export function ReportsPage() {
+interface ReportsPageProps {
+  onOpenSettings: () => void;
+}
+
+export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
   const [viewDate, setViewDate] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() + 1 };
@@ -59,34 +64,39 @@ export function ReportsPage() {
   );
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
-      <div className="max-w-4xl mx-auto space-y-5 pb-12">
-        <div className="flex items-center justify-between gap-3">
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 safe-top sm:px-6 sm:py-6">
+      <div className="max-w-4xl mx-auto space-y-4 pb-12">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Reports</h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Reports</h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5 hidden sm:block">
               Estimated earnings, late-night bonus &amp; capped transportation allowance
             </p>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => shiftMonth(-1)}
-              aria-label="Previous month"
-              className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="min-w-[84px] text-center text-sm font-bold">{monthLabel}</span>
-            <button
-              type="button"
-              onClick={() => shiftMonth(1)}
-              aria-label="Next month"
-              className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                aria-label="Previous month"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+              <span className="min-w-[72px] sm:min-w-[84px] text-center text-xs sm:text-sm font-bold">
+                {monthLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                aria-label="Next month"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+            </div>
+            <HeaderSyncActions onOpenSettings={onOpenSettings} />
           </div>
         </div>
 

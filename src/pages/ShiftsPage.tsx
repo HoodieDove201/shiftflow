@@ -6,9 +6,14 @@ import { isJobActive } from '../lib/dateUtils';
 import { getColorOption, renderBadgeIcon } from '../lib/icons';
 import { calculateShiftMinutes, formatMinutesToHoursLabel } from '../lib/salary';
 import { ShiftTemplateModal } from '../components/shifts/ShiftTemplateModal';
+import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
 import type { Job, ShiftTemplate } from '../types/models';
 
-export function ShiftsPage() {
+interface ShiftsPageProps {
+  onOpenSettings: () => void;
+}
+
+export function ShiftsPage({ onOpenSettings }: ShiftsPageProps) {
   const [collapsedJobs, setCollapsedJobs] = useState<Record<string, boolean>>({});
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<ShiftTemplate | null>(null);
@@ -57,25 +62,28 @@ export function ShiftsPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 safe-top sm:px-6 sm:py-6">
       <div className="max-w-3xl mx-auto space-y-5 pb-12">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Templates</h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Templates</h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5 hidden sm:block">
               Saved shifts grouped by workplace for quick calendar painting
             </p>
           </div>
-          {activeJobs.length > 0 && (
-            <button
-              type="button"
-              onClick={() => openCreateForJob(activeJobs[0])}
-              className="h-9 px-3.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Shift</span>
-            </button>
-          )}
+          <div className="flex items-center gap-1.5">
+            {activeJobs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openCreateForJob(activeJobs[0])}
+                className="h-8 px-3 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Shift</span>
+              </button>
+            )}
+            <HeaderSyncActions onOpenSettings={onOpenSettings} />
+          </div>
         </div>
 
         {activeJobs.length === 0 ? (

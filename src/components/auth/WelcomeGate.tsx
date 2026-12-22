@@ -22,16 +22,11 @@ export function WelcomeGate() {
   return (
     <div className="min-h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4 safe-top safe-bottom">
       <div className="w-full max-w-md rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 sm:p-8 shadow-2xl space-y-6">
-        <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-teal-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
-            <img src="/icon.svg" alt="ShiftFlow" className="w-12 h-12 rounded-xl" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">ShiftFlow</h1>
-            <p className="text-sm text-[var(--text-secondary)] mt-1">
-              Part-time shift planner, salary tracker &amp; manager export
-            </p>
-          </div>
+        <div className="flex flex-col items-center text-center space-y-1.5 pt-1">
+          <h1 className="text-3xl font-bold tracking-tight">ShiftFlow</h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Part-time shift planner, salary tracker &amp; manager export
+          </p>
         </div>
 
         <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-4 space-y-2.5 text-sm">

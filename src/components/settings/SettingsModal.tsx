@@ -25,6 +25,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     errorMessage,
     theme,
     setTheme,
+    colorWeekends,
+    setColorWeekends,
     saveClientId,
     connectGoogle,
     syncNow,
@@ -91,6 +93,31 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             >
               <Sun className="w-4 h-4" />
               <span>Light Mode</span>
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold">Highlight Sat &amp; Sun in Red</div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Color Saturday and Sunday dates in red on the calendar
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={colorWeekends}
+              aria-label="Highlight Sat and Sun in Red"
+              onClick={() => setColorWeekends(!colorWeekends)}
+              className={`relative w-11 h-6 rounded-full transition cursor-pointer shrink-0 ${
+                colorWeekends ? 'bg-rose-500' : 'bg-zinc-600'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  colorWeekends ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
             </button>
           </div>
         </section>

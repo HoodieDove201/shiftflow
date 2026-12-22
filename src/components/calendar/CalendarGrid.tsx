@@ -17,6 +17,7 @@ interface CalendarGridProps {
   selectedDate: string | null;
   paintMode: boolean;
   deselectEraseMode: boolean;
+  colorWeekends?: boolean;
   entriesByDate: Map<string, ShiftEntry[]>;
   notesByDate: Map<string, DayNote[]>;
   onSelectDate: (dateStr: string) => void;
@@ -25,6 +26,16 @@ interface CalendarGridProps {
 }
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(59, 130, 246, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((n) => Number.isNaN(n))) return `rgba(59, 130, 246, ${alpha})`;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 export function buildMondayStartMonthCells(year: number, month: number): CalendarCell[] {
   const firstDowSun0 = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
@@ -55,6 +66,7 @@ export function CalendarGrid({
   selectedDate,
   paintMode,
   deselectEraseMode,
+  colorWeekends = true,
   entriesByDate,
   notesByDate,
   onSelectDate,
@@ -104,7 +116,11 @@ export function CalendarGrid({
           <div
             key={`${w}-${idx}`}
             className={`py-1.5 text-center text-[11px] font-semibold tracking-wider ${
-              idx >= 5 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]'
+              idx >= 5 && colorWeekends
+                ? 'text-[var(--weekend-text)]'
+                : idx >= 5
+                ? 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-muted)]'
             }`}
           >
             {w}
@@ -117,7 +133,8 @@ export function CalendarGrid({
         className="flex-1 min-h-0 grid grid-cols-7"
         style={{ gridTemplateRows: `repeat(${weeksCount}, minmax(0, 1fr))` }}
       >
-        {cells.map((cell) => {
+        {cells.map((cell, cellIdx) => {
+          const isWeekend = cellIdx % 7 >= 5;
           const holiday = getJapaneseHoliday(cell.dateStr);
           const dayEntries = (entriesByDate.get(cell.dateStr) ?? [])
             .slice()
@@ -151,7 +168,7 @@ export function CalendarGrid({
               }
               className={`border-r border-b border-[var(--border-subtle)] px-0.5 py-1 sm:p-1.5 flex flex-col gap-0.5 overflow-hidden transition cursor-pointer ${
                 !cell.inCurrentMonth ? 'opacity-35' : ''
-              } ${isSelected ? 'ring-2 ring-inset ring-blue-500 bg-blue-500/10 relative z-10' : ''} ${
+              } ${isSelected ? 'ring-2 ring-inset ring-blue-400/90 bg-blue-500/10 relative z-10' : ''} ${
                 !holiday && !isSelected ? 'hover:bg-[var(--bg-surface)]/70' : ''
               }`}
             >
@@ -162,6 +179,8 @@ export function CalendarGrid({
                       ? 'w-5 h-5 rounded-full bg-blue-500 text-white'
                       : holiday
                       ? 'text-[var(--holiday-text)]'
+                      : colorWeekends && isWeekend
+                      ? 'text-[var(--weekend-text)]'
                       : 'text-[var(--text-primary)]'
                   }`}
                 >
@@ -181,8 +200,6 @@ export function CalendarGrid({
               <div className="flex-1 min-h-0 flex flex-col gap-0.5 overflow-hidden">
                 {dayEntries.slice(0, 3).map((entry) => {
                   const colorOpt = getColorOption(entry.color);
-                  const bg = entry.isPaidLeave ? 'var(--paid-leave)' : colorOpt.hex;
-                  const fg = entry.isPaidLeave ? '#FFFFFF' : colorOpt.textHex;
 
                   return (
                     <div
@@ -193,9 +210,22 @@ export function CalendarGrid({
                           onRemoveEntryInPaint(entry);
                         }
                       }}
-                      style={{ backgroundColor: bg, color: fg }}
-                      className={`rounded px-1 py-0.5 text-[10px] leading-[1.15] font-semibold truncate shrink-0 ${
-                        paintMode && deselectEraseMode ? 'ring-1 ring-white/50 hover:opacity-80' : ''
+                      style={
+                        entry.isPaidLeave
+                          ? {
+                              backgroundColor: 'rgba(20, 184, 166, 0.2)',
+                              borderLeft: '3px solid #14b8a6',
+                              color: 'var(--paid-leave)',
+                            }
+                          : {
+                              backgroundColor: hexToRgba(colorOpt.hex, 0.2),
+                              borderLeft: `3px solid ${colorOpt.hex}`,
+                            }
+                      }
+                      className={`rounded-[5px] pl-1 pr-0.5 py-0.5 text-[10px] leading-[1.15] font-semibold truncate shrink-0 ${
+                        entry.isPaidLeave ? '' : 'text-[var(--text-primary)]'
+                      } ${
+                        paintMode && deselectEraseMode ? 'ring-1 ring-white/40 hover:opacity-80' : ''
                       }`}
                     >
                       {entry.isPaidLeave ? (
@@ -204,7 +234,7 @@ export function CalendarGrid({
                         <>
                           <div className="truncate">{entry.title}</div>
                           {!entry.isAllDay && entry.startTime && (
-                            <div className="text-[9px] opacity-90 tabular-nums leading-tight">
+                            <div className="text-[9px] text-[var(--text-secondary)] tabular-nums leading-tight">
                               {entry.startTime}
                             </div>
                           )}

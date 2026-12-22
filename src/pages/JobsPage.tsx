@@ -10,7 +10,12 @@ import {
   formatYen,
 } from '../lib/salary';
 import { JobModal } from '../components/jobs/JobModal';
+import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
 import type { Job } from '../types/models';
+
+interface JobsPageProps {
+  onOpenSettings: () => void;
+}
 
 function formatMonthYear(dateStr: string): string {
   const [y, m] = dateStr.split('-').map(Number);
@@ -32,7 +37,7 @@ function formatTenureDuration(startDate: string, endDate: string | null): string
   return rem > 0 ? `${yrs}y ${rem}m` : `${yrs}y`;
 }
 
-export function JobsPage() {
+export function JobsPage({ onOpenSettings }: JobsPageProps) {
   const [viewMode, setViewMode] = useState<'active' | 'history'>('active');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
@@ -156,51 +161,52 @@ export function JobsPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
-      <div className="max-w-4xl mx-auto space-y-5 pb-12">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 safe-top sm:px-6 sm:py-6">
+      <div className="max-w-4xl mx-auto space-y-4 pb-12">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Jobs</h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Jobs</h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5 hidden sm:block">
               Workplaces, pay rates, transportation caps &amp; job history
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode('active')}
-                className={`px-3.5 py-1.5 rounded-full font-semibold transition cursor-pointer ${
-                  viewMode === 'active'
-                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                Active ({activeJobs.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('history')}
-                className={`px-3.5 py-1.5 rounded-full font-semibold transition cursor-pointer ${
-                  viewMode === 'history'
-                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                History ({historyJobs.length})
-              </button>
-            </div>
-
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={openNew}
-              className="h-9 px-3.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-3 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
               <span>Add</span>
             </button>
+            <HeaderSyncActions onOpenSettings={onOpenSettings} />
           </div>
+        </div>
+
+        <div className="inline-flex rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setViewMode('active')}
+            className={`px-3.5 py-1.5 rounded-full font-semibold transition cursor-pointer ${
+              viewMode === 'active'
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            Active ({activeJobs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('history')}
+            className={`px-3.5 py-1.5 rounded-full font-semibold transition cursor-pointer ${
+              viewMode === 'history'
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            History ({historyJobs.length})
+          </button>
         </div>
 
         {jobs.length === 0 ? (

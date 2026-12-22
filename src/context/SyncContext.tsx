@@ -39,6 +39,8 @@ interface SyncContextValue {
   errorMessage: string | null;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
+  colorWeekends: boolean;
+  setColorWeekends: (enabled: boolean) => void;
   saveClientId: (clientId: string) => Promise<void>;
   connectGoogle: (overrideClientId?: string) => Promise<boolean>;
   continueOffline: () => Promise<void>;
@@ -59,6 +61,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [theme, setThemeState] = useState<ThemeMode>('dark');
+  const [colorWeekends, setColorWeekendsState] = useState(true);
 
   const envClientId = getEnvGoogleClientId();
   const effectiveClientId = envClientId || storedClientId;
@@ -185,6 +188,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         savedLastSync,
         savedTheme,
         savedUnsynced,
+        savedColorWeekends,
       ] = await Promise.all([
         getSetting<GoogleAccountProfile | null>('googleAccount', null),
         getSetting<boolean>('onboardingDismissed', false),
@@ -192,6 +196,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         getSetting<string | null>('lastSyncAt', null),
         getSetting<ThemeMode>('theme', 'dark'),
         getSetting<boolean>('hasUnsyncedChanges', false),
+        getSetting<boolean>('colorWeekends', true),
       ]);
 
       if (!active) return;
@@ -202,6 +207,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       lastSyncAtRef.current = savedLastSync;
       hasUnsyncedChangesRef.current = savedUnsynced;
       setHasUnsyncedChanges(savedUnsynced);
+      setColorWeekendsState(savedColorWeekends);
       setThemeState(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
       void syncNativeStatusBar(savedTheme);
@@ -240,6 +246,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-theme', next);
     void syncNativeStatusBar(next);
     void setSetting('theme', next);
+  }, []);
+
+  const setColorWeekends = useCallback((enabled: boolean) => {
+    setColorWeekendsState(enabled);
+    void setSetting('colorWeekends', enabled);
   }, []);
 
   const saveClientId = useCallback(async (id: string) => {
@@ -534,6 +545,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         errorMessage,
         theme,
         setTheme,
+        colorWeekends,
+        setColorWeekends,
         saveClientId,
         connectGoogle,
         continueOffline,

@@ -10,6 +10,7 @@ import {
 import { isJobActive } from '../lib/dateUtils';
 import { formatShiftExport } from '../lib/exportFormatter';
 import { isNativePlatform, shareShiftText } from '../lib/native/platform';
+import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
 import type {
   DayListMode,
   ExportDateFormat,
@@ -19,7 +20,11 @@ import type {
 
 const HEADER_TOKENS = ['{year}', '{month_num}', '{month_jp}', '{month_en}', '{job}'] as const;
 
-export function ExportPage() {
+interface ExportPageProps {
+  onOpenSettings: () => void;
+}
+
+export function ExportPage({ onOpenSettings }: ExportPageProps) {
   const now = new Date();
   const [month, setMonth] = useState(
     `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
@@ -264,20 +269,23 @@ export function ExportPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 safe-top sm:px-6 sm:py-6">
       <div className="max-w-5xl mx-auto space-y-5 pb-12">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Export Shifts</h1>
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Export Shifts</h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5 hidden sm:block">
               Customize &amp; save your manager format · paid leave always exports as 有給
             </p>
           </div>
-          {statusNotice && (
-            <span className="px-3 py-1 rounded-full bg-teal-500/15 text-[var(--paid-leave)] text-xs font-semibold">
-              {statusNotice}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {statusNotice && (
+              <span className="px-2.5 py-1 rounded-full bg-teal-500/15 text-[var(--paid-leave)] text-[11px] font-semibold">
+                {statusNotice}
+              </span>
+            )}
+            <HeaderSyncActions onOpenSettings={onOpenSettings} />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

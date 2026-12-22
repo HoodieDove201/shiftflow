@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
+import { useSync } from '../context/SyncContext';
 import { db, saveShiftEntry, softDeleteShiftEntry } from '../db/database';
 import { getLocalTodayStr, isJobActive } from '../lib/dateUtils';
 import { triggerLightHaptic } from '../lib/native/platform';
+import { calculateMonthlyReport, formatYen } from '../lib/salary';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
 import { DayDetailPanel } from '../components/calendar/DayDetailSheet';
 import { PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
+import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
 import { ShiftTemplateModal } from '../components/shifts/ShiftTemplateModal';
 import type { DayNote, ShiftEntry } from '../types/models';
 
 interface CalendarPageProps {
   onNavigateToJobs: () => void;
+  onOpenSettings: () => void;
 }
 
-export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
+export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageProps) {
+  const { colorWeekends } = useSync();
   const todayStr = getLocalTodayStr();
   const [viewDate, setViewDate] = useState(() => {
     const now = new Date();
@@ -230,13 +235,19 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
     { month: 'short', year: 'numeric', timeZone: 'UTC' }
   );
 
+  const monthStr = `${viewDate.year}-${String(viewDate.month).padStart(2, '0')}`;
+  const monthlyPay = useMemo(() => {
+    if (!allJobs.length || !allEntries.length) return 0;
+    return calculateMonthlyReport(monthStr, allJobs, allEntries).grandTotalPay;
+  }, [allEntries, allJobs, monthStr]);
+
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden relative">
       {/* Main Calendar Pane */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        {/* Calendar Toolbar */}
-        <div className="px-3 sm:px-5 py-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] shrink-0">
-          <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* Single-Row Native Header (Layout 1 — Merged Minimalist, logo-free) */}
+        <div className="px-3 sm:px-5 py-2 safe-top flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
@@ -245,9 +256,14 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight lg:min-w-[92px] text-left lg:text-center">
+            <h1 className="text-[19px] sm:text-xl font-bold tracking-tight lg:min-w-[92px] text-left lg:text-center truncate">
               {monthHeading}
             </h1>
+            {monthlyPay > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[var(--success-text)] text-[10px] font-semibold tabular-nums shrink-0">
+                {formatYen(monthlyPay)}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => shiftMonth(1)}
@@ -258,14 +274,15 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={jumpToToday}
-              className="h-8 px-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold hover:bg-[var(--bg-elevated)] cursor-pointer"
+              className="h-7 lg:h-8 px-2.5 lg:px-3 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[11px] lg:text-xs font-semibold hover:bg-[var(--bg-elevated)] cursor-pointer"
             >
               Today
             </button>
+            <HeaderSyncActions onOpenSettings={onOpenSettings} />
             <button
               type="button"
               onClick={() => togglePaintMode()}
@@ -288,6 +305,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
           selectedDate={selectedDate}
           paintMode={paintMode}
           deselectEraseMode={paintMode && activeBrush == null}
+          colorWeekends={colorWeekends}
           entriesByDate={entriesByDate}
           notesByDate={notesByDate}
           onSelectDate={(d) => void handleSelectDate(d)}
@@ -339,13 +357,13 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
         )}
       </aside>
 
-      {/* Mobile Floating Pencil FAB (SuperShift style) */}
+      {/* Mobile Floating Pencil FAB (Design C blue gradient above capsule dock) */}
       {!paintMode && (
         <button
           type="button"
           aria-label="Enter Paint Mode"
           onClick={() => togglePaintMode(true)}
-          className="lg:hidden fixed right-4 bottom-[calc(70px+env(safe-area-inset-bottom))] z-20 w-13 h-13 rounded-full bg-[var(--dock-bg)] text-[var(--dock-fg)] shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
+          className="lg:hidden fixed right-4 bottom-[calc(82px+env(safe-area-inset-bottom))] z-20 w-13 h-13 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-white shadow-xl shadow-blue-500/30 flex items-center justify-center hover:scale-105 active:scale-95 transition cursor-pointer"
         >
           <Pencil className="w-5 h-5" />
         </button>
