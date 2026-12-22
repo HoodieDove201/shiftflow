@@ -3,7 +3,6 @@ package com.shiftflow.personal;
 import android.accounts.Account;
 import android.app.Activity;
 import android.app.PendingIntent;
-import android.content.Intent;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
