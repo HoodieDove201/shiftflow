@@ -7,12 +7,14 @@ import {
 } from '../db/database';
 import {
   clearAccessToken,
+  ensureFreshAccessToken,
   fetchGoogleProfile,
   getActiveAccessToken,
   getEnvGoogleClientId,
   requestGoogleAccessToken,
 } from '../lib/gdrive/auth';
 import { syncWithGoogleDrive } from '../lib/gdrive/sync';
+import { isNativeAndroid, syncNativeStatusBar } from '../lib/native/platform';
 import type { GoogleAccountProfile, ThemeMode } from '../types/models';
 
 export type SyncStatus =
@@ -96,7 +98,23 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           reject(new Error('Sync timed out. Tap Retry to sync again.'));
         }, 30_000);
       });
-      const res = await Promise.race([syncWithGoogleDrive(token), watchdog]);
+      let res;
+      try {
+        res = await Promise.race([syncWithGoogleDrive(token), watchdog]);
+      } catch (innerErr) {
+        const innerMsg = innerErr instanceof Error ? innerErr.message : '';
+        if (innerMsg === 'AUTH_EXPIRED' && isNativeAndroid()) {
+          clearAccessToken();
+          const refreshedToken = await ensureFreshAccessToken({ interactive: false });
+          if (refreshedToken) {
+            res = await Promise.race([syncWithGoogleDrive(refreshedToken), watchdog]);
+          } else {
+            throw innerErr;
+          }
+        } else {
+          throw innerErr;
+        }
+      }
       if (syncRunIdRef.current !== runId) return;
 
       setLastSyncAt(res.syncedAt);
@@ -186,11 +204,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setHasUnsyncedChanges(savedUnsynced);
       setThemeState(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
+      void syncNativeStatusBar(savedTheme);
       if (savedAccount) {
         if (!navigator.onLine) {
           setSyncStatus('offline');
         } else {
-          const existingToken = getActiveAccessToken();
+          const existingToken = await ensureFreshAccessToken({
+            interactive: false,
+            loginHint: savedAccount.email,
+          });
+          if (!active) return;
           if (existingToken) {
             setSyncStatus(savedUnsynced ? 'pending' : 'idle');
             setReady(true);
@@ -215,6 +238,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeState(next);
     document.documentElement.setAttribute('data-theme', next);
+    void syncNativeStatusBar(next);
     void setSetting('theme', next);
   }, []);
 
@@ -285,12 +309,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setSyncStatus('offline');
         return;
       }
-      const token = getActiveAccessToken();
+      const token = await ensureFreshAccessToken({
+        interactive: false,
+        loginHint: account.email,
+      });
       if (token) {
         await runSyncWithToken(token);
         return;
       }
-      if (interactiveIfNeeded && effectiveClientId) {
+      if (interactiveIfNeeded && (isNativeAndroid() || effectiveClientId)) {
         await connectGoogle();
       } else {
         setSyncStatus('needs_reconnect');
@@ -360,7 +387,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
 
       const token = getActiveAccessToken();
-      if (!token) {
+      if (!token && !isNativeAndroid()) {
         setSyncStatus('needs_reconnect');
         return;
       }
@@ -380,12 +407,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           setSyncStatus('offline');
           return;
         }
-        const activeToken = getActiveAccessToken();
-        if (activeToken) {
-          void runSyncWithToken(activeToken);
-        } else {
-          setSyncStatus('needs_reconnect');
-        }
+        void (async () => {
+          const activeToken = await ensureFreshAccessToken({
+            interactive: false,
+            loginHint: account.email,
+          });
+          if (activeToken) {
+            void runSyncWithToken(activeToken);
+          } else {
+            setSyncStatus('needs_reconnect');
+          }
+        })();
       }, 600);
     });
     return () => {
@@ -414,26 +446,40 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     const maybeAutoPull = (minElapsedMs: number) => {
       if (document.visibilityState !== 'visible' || !account || !navigator.onLine) return;
-      const token = getActiveAccessToken();
-      if (!token) {
-        setSyncStatus('needs_reconnect');
-        return;
-      }
       if (isSyncingRef.current) return;
       const lastMs = lastSyncAtRef.current ? Date.parse(lastSyncAtRef.current) || 0 : 0;
-      if (hasUnsyncedChangesRef.current || Date.now() - lastMs > minElapsedMs) {
-        void runSyncWithToken(token);
+      if (!hasUnsyncedChangesRef.current && Date.now() - lastMs <= minElapsedMs) {
+        if (!getActiveAccessToken() && !isNativeAndroid()) {
+          setSyncStatus('needs_reconnect');
+        }
+        return;
       }
+      void (async () => {
+        const token = await ensureFreshAccessToken({
+          interactive: false,
+          loginHint: account.email,
+        });
+        if (!token) {
+          setSyncStatus('needs_reconnect');
+          return;
+        }
+        void runSyncWithToken(token);
+      })();
     };
 
     const onOnline = () => {
       if (!account) return;
-      const token = getActiveAccessToken();
-      if (token) {
-        void runSyncWithToken(token);
-      } else {
-        setSyncStatus('needs_reconnect');
-      }
+      void (async () => {
+        const token = await ensureFreshAccessToken({
+          interactive: false,
+          loginHint: account.email,
+        });
+        if (token) {
+          void runSyncWithToken(token);
+        } else {
+          setSyncStatus('needs_reconnect');
+        }
+      })();
     };
 
     const onOffline = () => {

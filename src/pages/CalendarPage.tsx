@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import { db, saveShiftEntry, softDeleteShiftEntry } from '../db/database';
 import { getLocalTodayStr, isJobActive } from '../lib/dateUtils';
+import { triggerLightHaptic } from '../lib/native/platform';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
 import { DayDetailPanel } from '../components/calendar/DayDetailSheet';
 import { PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
@@ -164,6 +165,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
     if (!activeBrush) {
       // Deselected brush: tapping a day with 1 shift removes it; if multiple, user can tap specific pill
       if (dayList.length === 1) {
+        triggerLightHaptic();
         await softDeleteShiftEntry(dayList[0].id);
       }
       return;
@@ -172,6 +174,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
     if (activeBrush.kind === 'template') {
       const tmpl = activeBrush.template;
       const existingSame = dayList.find((e) => !e.isPaidLeave && e.templateId === tmpl.id);
+      triggerLightHaptic();
       if (existingSame) {
         await softDeleteShiftEntry(existingSame.id);
       } else {
@@ -198,6 +201,7 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
     if (activeBrush.kind === 'paid_leave') {
       const targetJob = activeBrush.job;
       const existingPaid = dayList.find((e) => e.isPaidLeave && e.jobId === targetJob.id);
+      triggerLightHaptic();
       if (existingPaid) {
         await softDeleteShiftEntry(existingPaid.id);
       } else {
@@ -287,7 +291,10 @@ export function CalendarPage({ onNavigateToJobs }: CalendarPageProps) {
           entriesByDate={entriesByDate}
           notesByDate={notesByDate}
           onSelectDate={(d) => void handleSelectDate(d)}
-          onRemoveEntryInPaint={(entry) => void softDeleteShiftEntry(entry.id)}
+          onRemoveEntryInPaint={(entry) => {
+            triggerLightHaptic();
+            void softDeleteShiftEntry(entry.id);
+          }}
           onSwipeMonth={shiftMonth}
         />
 

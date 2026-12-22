@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { getColorOption } from '../../lib/icons';
 import { getJapaneseHoliday } from '../../lib/jpHolidays';
+import { triggerLightHaptic } from '../../lib/native/platform';
 import type { DayNote, ShiftEntry } from '../../types/models';
 
 export interface CalendarCell {
@@ -85,6 +86,7 @@ export function CalendarGrid({
 
     if (elapsed <= 700 && Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.4) {
       lastSwipeAtRef.current = Date.now();
+      triggerLightHaptic();
       // Swipe UP (dy < 0) => next month (+1); Swipe DOWN (dy > 0) => previous month (-1)
       onSwipeMonth(dy < 0 ? 1 : -1);
     }

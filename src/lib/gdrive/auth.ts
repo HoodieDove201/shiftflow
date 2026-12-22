@@ -1,4 +1,5 @@
 import type { GoogleAccountProfile } from '../../types/models';
+import { GoogleDriveAuth, isNativeAndroid } from '../native/platform';
 import { fetchWithTimeout } from './http';
 
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
@@ -116,6 +117,34 @@ export function clearAccessToken() {
   cachedAccessToken = null;
   tokenExpiresAtMs = 0;
   removePersistedToken();
+  if (isNativeAndroid()) {
+    void GoogleDriveAuth.clearToken({ token: token ?? undefined }).catch(() => {
+      // Ignore native clearToken errors when offline
+    });
+    return;
+  }
+  if (token && window.google?.accounts?.oauth2?.revoke) {
+    try {
+      window.google.accounts.oauth2.revoke(token);
+    } catch {
+      // Ignore revoke network errors when offline
+    }
+  }
+}
+
+export async function revokeAndClearAccessToken(): Promise<void> {
+  const token = cachedAccessToken ?? readPersistedToken()?.accessToken ?? null;
+  cachedAccessToken = null;
+  tokenExpiresAtMs = 0;
+  removePersistedToken();
+  if (isNativeAndroid()) {
+    try {
+      await GoogleDriveAuth.clearToken({ token: token ?? undefined });
+    } catch {
+      // Ignore when offline
+    }
+    return;
+  }
   if (token && window.google?.accounts?.oauth2?.revoke) {
     try {
       window.google.accounts.oauth2.revoke(token);
@@ -158,10 +187,83 @@ export async function loadGoogleIdentityScript(): Promise<void> {
   return gisLoadPromise;
 }
 
+function formatNativeAuthError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err ?? 'Google sign-in failed.');
+  if (raw.includes('10:') || raw.includes('DEVELOPER_ERROR') || raw.includes('28444')) {
+    return new Error(
+      'Android OAuth setup pending: add Android Client ID (com.shiftflow.personal + SHA-1) in Google Cloud Console.'
+    );
+  }
+  return new Error(raw || 'Google sign-in failed.');
+}
+
+async function authorizeNativeAndroid(options?: {
+  interactive?: boolean;
+  loginHint?: string;
+}): Promise<string> {
+  try {
+    const resp = await GoogleDriveAuth.authorize({
+      interactive: Boolean(options?.interactive),
+      loginHint: options?.loginHint,
+    });
+    if (!resp?.accessToken) {
+      throw new Error('Google sign-in did not return an access token.');
+    }
+    cachedAccessToken = resp.accessToken;
+    const expiresSec =
+      typeof resp.expiresIn === 'number' && Number.isFinite(resp.expiresIn) && resp.expiresIn > 0
+        ? resp.expiresIn
+        : 3300;
+    tokenExpiresAtMs = Date.now() + expiresSec * 1000;
+    persistToken(resp.accessToken, tokenExpiresAtMs);
+    return resp.accessToken;
+  } catch (err) {
+    throw formatNativeAuthError(err);
+  }
+}
+
+export async function ensureFreshAccessToken(options?: {
+  interactive?: boolean;
+  clientId?: string;
+  loginHint?: string;
+}): Promise<string | null> {
+  const existing = getActiveAccessToken();
+  if (existing) return existing;
+
+  if (isNativeAndroid()) {
+    try {
+      return await authorizeNativeAndroid({
+        interactive: Boolean(options?.interactive),
+        loginHint: options?.loginHint,
+      });
+    } catch (err) {
+      if (!options?.interactive) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  if (!options?.interactive) {
+    return null;
+  }
+  return requestGoogleAccessToken(options.clientId ?? '', {
+    prompt: 'select_account',
+    loginHint: options.loginHint,
+  });
+}
+
 export async function requestGoogleAccessToken(
   clientId: string,
   options?: { prompt?: '' | 'consent' | 'select_account'; loginHint?: string }
 ): Promise<string> {
+  if (isNativeAndroid()) {
+    return authorizeNativeAndroid({
+      interactive: true,
+      loginHint: options?.loginHint,
+    });
+  }
+
   const cleanId = clientId.trim();
   if (!cleanId) {
     throw new Error('Google Client ID is required to sign in with Google.');

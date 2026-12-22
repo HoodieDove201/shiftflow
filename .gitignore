@@ -6,3 +6,12 @@ dist
 .wrangler
 *.log
 *.tsbuildinfo
+.keystore/
+*.jks
+*.keystore
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/capacitor-cordova-android-plugins/build/
+ShiftFlow.apk

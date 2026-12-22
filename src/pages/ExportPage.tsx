@@ -9,6 +9,7 @@ import {
 } from '../db/database';
 import { isJobActive } from '../lib/dateUtils';
 import { formatShiftExport } from '../lib/exportFormatter';
+import { isNativePlatform, shareShiftText } from '../lib/native/platform';
 import type {
   DayListMode,
   ExportDateFormat,
@@ -244,6 +245,10 @@ export function ExportPage() {
   };
 
   const handleShare = async () => {
+    if (isNativePlatform()) {
+      const shared = await shareShiftText(`${month} Shift`, displayOutput);
+      if (shared) return;
+    }
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({
