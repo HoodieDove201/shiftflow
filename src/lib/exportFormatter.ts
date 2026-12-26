@@ -6,6 +6,7 @@ import type {
   ShiftEntry,
   ShiftTemplate,
 } from '../types/models';
+import { compareShiftEntries } from './dateUtils';
 import { calculateShiftMinutes, formatMinutesToHoursLabel } from './salary';
 
 const JP_DAYS = ['日', '月', '火', '水', '木', '金', '土'] as const;
@@ -54,7 +55,7 @@ export interface FormatShiftExportInput {
   nextMonthRange?: NextMonthSpilloverRange;
 }
 
-export function toFullwidthDigits(text: string): string {
+function toFullwidthDigits(text: string): string {
   return text.replace(/[0-9]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
 }
 
@@ -188,10 +189,7 @@ function buildMonthLines(
 
   for (let day = startDay; day <= endDay; day += 1) {
     const dateStr = `${year}-${String(monthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const dayEntries = (entriesByDate.get(dateStr) ?? []).slice().sort((a, b) => {
-      if (a.isPaidLeave !== b.isPaidLeave) return a.isPaidLeave ? -1 : 1;
-      return (a.startTime ?? '').localeCompare(b.startTime ?? '');
-    });
+    const dayEntries = (entriesByDate.get(dateStr) ?? []).slice().sort(compareShiftEntries);
 
     const dateLabel = formatDateLabel(year, monthNum, day, preset.dateFormat);
 

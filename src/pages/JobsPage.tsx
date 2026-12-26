@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Archive, CalendarRange, Pencil, Plus } from 'lucide-react';
 import { db } from '../db/database';
-import { isJobActive } from '../lib/dateUtils';
+import { formatMonthHeading, isJobActive } from '../lib/dateUtils';
 import { getColorOption, renderBadgeIcon } from '../lib/icons';
 import {
   calculateJobLifetimeStats,
@@ -20,11 +20,7 @@ interface JobsPageProps {
 function formatMonthYear(dateStr: string): string {
   const [y, m] = dateStr.split('-').map(Number);
   if (!y || !m) return dateStr;
-  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', {
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+  return formatMonthHeading(y, m);
 }
 
 function formatTenureDuration(startDate: string, endDate: string | null): string {

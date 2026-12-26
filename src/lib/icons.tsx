@@ -1,4 +1,4 @@
-import React from 'react';
+import type { ReactNode } from 'react';
 import {
   AlarmClock,
   Beer,
@@ -54,7 +54,7 @@ export interface IconDefinition {
   id: string;
   label: string;
   category: 'food' | 'work' | 'time';
-  render: (className?: string) => React.ReactNode;
+  render: (className?: string) => ReactNode;
 }
 
 function SvgBurger({ className = 'w-4 h-4' }: { className?: string }) {
@@ -166,7 +166,7 @@ export function renderBadgeIcon(
   iconType: 'food' | 'monogram' | 'time',
   iconValue: string,
   className = 'w-4 h-4'
-): React.ReactNode {
+): ReactNode {
   if (iconType === 'monogram') {
     const label = (iconValue || 'S').slice(0, 2).toUpperCase();
     return <span className="font-bold tracking-tight leading-none text-[11px]">{label}</span>;

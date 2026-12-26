@@ -11,7 +11,7 @@ import type {
   SyncSnapshot,
 } from '../types/models';
 
-export class ShiftFlowDatabase extends Dexie {
+class ShiftFlowDatabase extends Dexie {
   jobs!: Table<Job, string>;
   shiftTemplates!: Table<ShiftTemplate, string>;
   shiftEntries!: Table<ShiftEntry, string>;
@@ -108,12 +108,19 @@ export async function saveShiftTemplate(
   return record;
 }
 
-export async function softDeleteShiftTemplate(id: string): Promise<void> {
-  const existing = await db.shiftTemplates.get(id);
+async function softDeleteRecord<T extends SyncRecord>(
+  table: Table<T, string>,
+  id: string
+): Promise<void> {
+  const existing = await table.get(id);
   if (!existing) return;
   const now = nowIso();
-  await db.shiftTemplates.put({ ...existing, deletedAt: now, updatedAt: now });
+  await table.put({ ...existing, deletedAt: now, updatedAt: now });
   notifyMutation();
+}
+
+export async function softDeleteShiftTemplate(id: string): Promise<void> {
+  await softDeleteRecord(db.shiftTemplates, id);
 }
 
 export async function saveShiftEntry(
@@ -126,11 +133,7 @@ export async function saveShiftEntry(
 }
 
 export async function softDeleteShiftEntry(id: string): Promise<void> {
-  const existing = await db.shiftEntries.get(id);
-  if (!existing) return;
-  const now = nowIso();
-  await db.shiftEntries.put({ ...existing, deletedAt: now, updatedAt: now });
-  notifyMutation();
+  await softDeleteRecord(db.shiftEntries, id);
 }
 
 export async function saveDayNote(
@@ -143,11 +146,7 @@ export async function saveDayNote(
 }
 
 export async function softDeleteDayNote(id: string): Promise<void> {
-  const existing = await db.dayNotes.get(id);
-  if (!existing) return;
-  const now = nowIso();
-  await db.dayNotes.put({ ...existing, deletedAt: now, updatedAt: now });
-  notifyMutation();
+  await softDeleteRecord(db.dayNotes, id);
 }
 
 export async function saveExportPreset(
@@ -160,11 +159,7 @@ export async function saveExportPreset(
 }
 
 export async function softDeleteExportPreset(id: string): Promise<void> {
-  const existing = await db.exportPresets.get(id);
-  if (!existing) return;
-  const now = nowIso();
-  await db.exportPresets.put({ ...existing, deletedAt: now, updatedAt: now });
-  notifyMutation();
+  await softDeleteRecord(db.exportPresets, id);
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
@@ -177,7 +172,7 @@ export async function setSetting<T>(key: string, value: T): Promise<void> {
   await db.appSettings.put({ key, value });
 }
 
-export const DEFAULT_EXPORT_PRESET_ID = '00000000-0000-7000-8000-000000000001';
+const DEFAULT_EXPORT_PRESET_ID = '00000000-0000-7000-8000-000000000001';
 
 export async function ensureDefaultExportPreset(): Promise<ExportPreset> {
   const existing = (await db.exportPresets.toArray()).filter((p) => !p.deletedAt);
@@ -248,8 +243,7 @@ export async function exportLocalSnapshot(): Promise<SyncSnapshot> {
 }
 
 export async function applySnapshotToLocalDb(
-  snapshot: Partial<SyncSnapshot>,
-  options?: { notify?: boolean }
+  snapshot: Partial<SyncSnapshot>
 ): Promise<void> {
   await db.transaction(
     'rw',
@@ -277,8 +271,5 @@ export async function applySnapshotToLocalDb(
     if (!existingCalId) {
       await setSetting('googleCalendarId', snapshot.googleCalendarId.trim());
     }
-  }
-  if (options?.notify) {
-    notifyMutation();
   }
 }

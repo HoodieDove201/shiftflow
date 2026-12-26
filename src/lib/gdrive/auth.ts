@@ -133,29 +133,7 @@ export function clearAccessToken() {
   }
 }
 
-export async function revokeAndClearAccessToken(): Promise<void> {
-  const token = cachedAccessToken ?? readPersistedToken()?.accessToken ?? null;
-  cachedAccessToken = null;
-  tokenExpiresAtMs = 0;
-  removePersistedToken();
-  if (isNativeAndroid()) {
-    try {
-      await GoogleDriveAuth.clearToken({ token: token ?? undefined });
-    } catch {
-      // Ignore when offline
-    }
-    return;
-  }
-  if (token && window.google?.accounts?.oauth2?.revoke) {
-    try {
-      window.google.accounts.oauth2.revoke(token);
-    } catch {
-      // Ignore revoke network errors when offline
-    }
-  }
-}
-
-export async function loadGoogleIdentityScript(): Promise<void> {
+async function loadGoogleIdentityScript(): Promise<void> {
   if (window.google?.accounts?.oauth2) return;
   if (gisLoadPromise) return gisLoadPromise;
 
@@ -167,7 +145,10 @@ export async function loadGoogleIdentityScript(): Promise<void> {
       existing.addEventListener('load', () => resolve(), { once: true });
       existing.addEventListener(
         'error',
-        () => reject(new Error('Failed to load Google Sign-In script. Check your internet connection.')),
+        () => {
+          gisLoadPromise = null;
+          reject(new Error('Failed to load Google Sign-In script. Check your internet connection.'));
+        },
         { once: true }
       );
       return;

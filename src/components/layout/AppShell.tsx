@@ -1,4 +1,4 @@
-import React from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import {
   BarChart3,
   Briefcase,
@@ -15,13 +15,13 @@ interface AppShellProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   onOpenSettings: () => void;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 const NAV_ITEMS: Array<{
   id: AppTab;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
 }> = [
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'shifts', label: 'Shifts', icon: Clock },

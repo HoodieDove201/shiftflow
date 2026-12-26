@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   clearAllSyncedTables,
   exportLocalSnapshot,
@@ -70,7 +78,7 @@ interface SyncContextValue {
 
 const SyncContext = createContext<SyncContextValue | null>(null);
 
-export function SyncProvider({ children }: { children: React.ReactNode }) {
+export function SyncProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState(false);
   const [account, setAccount] = useState<GoogleAccountProfile | null>(null);
@@ -101,6 +109,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const countdownIntervalRef = useRef<number | null>(null);
   const followUpTimerRef = useRef<number | null>(null);
   const lastSyncAtRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (followUpTimerRef.current !== null) {
+        window.clearTimeout(followUpTimerRef.current);
+        followUpTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clearPendingTimers = useCallback(() => {
     if (debounceRef.current !== null) {
@@ -159,7 +176,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       } else if (msg === 'CALENDAR_API_DISABLED') {
         setCalendarSyncStatus('error');
         setCalendarErrorMessage(
-          'Enable Google Calendar API in Google Cloud Console (project 271686449850), then tap Sync Calendar.'
+          'Enable Google Calendar API in Google Cloud Console, then tap Sync Calendar.'
         );
       } else if (msg === 'AUTH_EXPIRED') {
         setCalendarSyncStatus('needs_permission');
@@ -380,10 +397,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
       setCalendarSyncStatus('idle');
       if (account && navigator.onLine) {
-        const token = getActiveAccessToken();
-        if (token) {
-          void runCalendarSyncWithToken(token);
-        }
+        void ensureFreshAccessToken({
+          interactive: false,
+          loginHint: account.email,
+        }).then((token) => {
+          if (token) {
+            void runCalendarSyncWithToken(token);
+          }
+        });
       }
     },
     [account, runCalendarSyncWithToken]

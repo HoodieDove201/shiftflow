@@ -56,7 +56,7 @@ export interface JobLifetimeStats {
   totalEstimatedPay: number;
 }
 
-export function parseTimeToMinutes(timeStr: string): number {
+function parseTimeToMinutes(timeStr: string): number {
   const [hStr, mStr] = timeStr.split(':');
   const h = Number(hStr);
   const m = Number(mStr);
@@ -140,7 +140,7 @@ export function formatMinutesToHoursLabel(minutes: number): string {
   return `${h}h ${m}m`;
 }
 
-export function calculateEntryEarnings(entry: ShiftEntry, job: Job): EntryEarnings {
+function calculateEntryEarnings(entry: ShiftEntry, job: Job): EntryEarnings {
   if (entry.isPaidLeave) {
     let paidLeavePay = 0;
     if (entry.paidLeavePayOverride != null && Number.isFinite(entry.paidLeavePayOverride)) {

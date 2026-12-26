@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSync } from '../../context/SyncContext';
+import { isNativeAndroid } from '../../lib/native/platform';
 
 interface SettingsModalProps {
   open: boolean;
@@ -44,22 +45,44 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   const [clientIdInput, setClientIdInput] = useState(clientId);
   const [savedClientNotice, setSavedClientNotice] = useState(false);
+  const savedNoticeTimerRef = useRef<number | null>(null);
+  const hideClientIdSetup = hasEnvClientId || isNativeAndroid();
 
   useEffect(() => {
     setClientIdInput(clientId);
   }, [clientId, open]);
+
+  useEffect(() => {
+    return () => {
+      if (savedNoticeTimerRef.current !== null) {
+        window.clearTimeout(savedNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!open) return null;
 
   const handleSaveClientId = async () => {
     await saveClientId(clientIdInput);
     setSavedClientNotice(true);
-    window.setTimeout(() => setSavedClientNotice(false), 2000);
+    if (savedNoticeTimerRef.current !== null) {
+      window.clearTimeout(savedNoticeTimerRef.current);
+    }
+    savedNoticeTimerRef.current = window.setTimeout(() => {
+      setSavedClientNotice(false);
+      savedNoticeTimerRef.current = null;
+    }, 2000);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 sm:p-6 space-y-5 safe-bottom">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 sm:p-6 space-y-5 safe-bottom"
+      >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Settings &amp; Sync</h2>
           <button
@@ -211,7 +234,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               </p>
               <button
                 type="button"
-                onClick={() => void connectGoogle(hasEnvClientId ? undefined : clientIdInput)}
+                onClick={() => void connectGoogle(hideClientIdSetup ? undefined : clientIdInput)}
                 className="w-full h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Cloud className="w-4 h-4" />
@@ -226,7 +249,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             </div>
           )}
 
-          {!hasEnvClientId && (
+          {!hideClientIdSetup && (
             <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
               <label className="block text-[11px] text-[var(--text-secondary)]">
                 Google OAuth Web Client ID

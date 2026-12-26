@@ -3,7 +3,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
 import { useSync } from '../context/SyncContext';
 import { db, saveShiftEntry, softDeleteShiftEntry } from '../db/database';
-import { getLocalTodayStr, isJobActive } from '../lib/dateUtils';
+import {
+  compareShiftEntries,
+  formatMonthHeading,
+  formatYearMonth,
+  getLocalTodayStr,
+  isJobActive,
+  shiftYearMonth,
+} from '../lib/dateUtils';
 import { triggerLightHaptic } from '../lib/native/platform';
 import { calculateMonthlyReport, formatYen } from '../lib/salary';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
@@ -94,12 +101,27 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
     [activeJobs, activeTemplates, onNavigateToJobs]
   );
 
+  useEffect(() => {
+    if (!paintMode || activeBrush?.kind !== 'template') return;
+    const latest = activeTemplates.find((t) => t.id === activeBrush.template.id);
+    if (!latest) {
+      setActiveBrush(null);
+      return;
+    }
+    if (latest.updatedAt !== activeBrush.template.updatedAt) {
+      setActiveBrush({ ...activeBrush, template: latest });
+    }
+  }, [activeBrush, activeTemplates, paintMode]);
+
   const entriesByDate = useMemo(() => {
     const map = new Map<string, ShiftEntry[]>();
     for (const e of allEntries) {
       const list = map.get(e.date) ?? [];
       list.push(e);
       map.set(e.date, list);
+    }
+    for (const list of map.values()) {
+      list.sort(compareShiftEntries);
     }
     return map;
   }, [allEntries]);
@@ -115,10 +137,7 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
   }, [allNotes]);
 
   const shiftMonth = (delta: number) => {
-    setViewDate((prev) => {
-      const dt = new Date(Date.UTC(prev.year, prev.month - 1 + delta, 1));
-      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1 };
-    });
+    setViewDate((prev) => shiftYearMonth(prev, delta));
   };
 
   const jumpToToday = () => {
@@ -245,12 +264,9 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
     }
   };
 
-  const monthHeading = new Date(Date.UTC(viewDate.year, viewDate.month - 1, 1)).toLocaleDateString(
-    'en-US',
-    { month: 'short', year: 'numeric', timeZone: 'UTC' }
-  );
+  const monthHeading = formatMonthHeading(viewDate.year, viewDate.month);
 
-  const monthStr = `${viewDate.year}-${String(viewDate.month).padStart(2, '0')}`;
+  const monthStr = formatYearMonth(viewDate.year, viewDate.month);
   const monthlyPay = useMemo(() => {
     if (!allJobs.length || !allEntries.length) return 0;
     return calculateMonthlyReport(monthStr, allJobs, allEntries).grandTotalPay;

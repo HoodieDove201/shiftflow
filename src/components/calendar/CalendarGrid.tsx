@@ -1,10 +1,10 @@
-import React, { useRef } from 'react';
+import { type TouchEvent, useRef } from 'react';
 import { getColorOption } from '../../lib/icons';
 import { getJapaneseHoliday } from '../../lib/jpHolidays';
 import { triggerLightHaptic } from '../../lib/native/platform';
 import type { DayNote, ShiftEntry } from '../../types/models';
 
-export interface CalendarCell {
+interface CalendarCell {
   dateStr: string; // YYYY-MM-DD
   day: number;
   inCurrentMonth: boolean;
@@ -37,7 +37,7 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function buildMondayStartMonthCells(year: number, month: number): CalendarCell[] {
+function buildMondayStartMonthCells(year: number, month: number): CalendarCell[] {
   const firstDowSun0 = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
   const leadingOffset = (firstDowSun0 + 6) % 7; // Monday=0 .. Sunday=6
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -78,7 +78,7 @@ export function CalendarGrid({
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastSwipeAtRef = useRef(0);
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     if (!onSwipeMonth || e.touches.length !== 1) {
       touchStartRef.current = null;
       return;
@@ -87,7 +87,7 @@ export function CalendarGrid({
     touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
   };
 
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+  const handleTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
     if (!onSwipeMonth || !touchStartRef.current || e.changedTouches.length === 0) return;
     const start = touchStartRef.current;
     touchStartRef.current = null;
@@ -136,12 +136,7 @@ export function CalendarGrid({
         {cells.map((cell, cellIdx) => {
           const isWeekend = cellIdx % 7 >= 5;
           const holiday = getJapaneseHoliday(cell.dateStr);
-          const dayEntries = (entriesByDate.get(cell.dateStr) ?? [])
-            .slice()
-            .sort((a, b) => {
-              if (a.isPaidLeave !== b.isPaidLeave) return a.isPaidLeave ? -1 : 1;
-              return (a.startTime ?? '').localeCompare(b.startTime ?? '');
-            });
+          const dayEntries = entriesByDate.get(cell.dateStr) ?? [];
           const dayNotes = notesByDate.get(cell.dateStr) ?? [];
           const isToday = cell.dateStr === todayStr;
           const isSelected = cell.dateStr === selectedDate && !paintMode;

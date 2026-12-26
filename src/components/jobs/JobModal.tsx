@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { saveJob, softDeleteJob } from '../../db/database';
 import { getLocalTodayStr } from '../../lib/dateUtils';
@@ -87,7 +87,7 @@ export function JobModal({ open, initialJob, defaultSortOrder, onClose }: JobMod
   const selectedColor = getColorOption(color);
   const foodAndWorkIcons = WORKPLACE_ICONS.filter((i) => i.category !== 'time');
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {

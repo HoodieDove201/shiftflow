@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { CalendarPlus, Pencil, Plus, StickyNote, Trash2, X } from 'lucide-react';
 import {
   saveDayNote,
@@ -99,7 +99,7 @@ export function DayDetailPanel({
   };
 
   const openNewCustomEntry = () => {
-    const firstJob = jobs[0];
+    const firstJob = jobs.find(isJobActive) ?? jobs[0];
     if (!firstJob) return;
     setEditingEntry(null);
     setAddingCustom(true);
@@ -116,15 +116,28 @@ export function DayDetailPanel({
     setEntryNotes('');
   };
 
-  const handleSaveEntry = async (e: React.FormEvent) => {
+  const handleSaveEntry = async (e: FormEvent) => {
     e.preventDefault();
     if (!jobId) return;
+    const nextStart = isPaidLeave ? null : startTime;
+    const nextEnd = isPaidLeave ? null : endTime;
+    const nextBreak = isPaidLeave ? 0 : Math.max(0, breakMinutes);
+    const keepTemplateId =
+      !isPaidLeave &&
+      editingEntry != null &&
+      editingEntry.templateId != null &&
+      editingEntry.jobId === jobId &&
+      !editingEntry.isAllDay &&
+      editingEntry.startTime === nextStart &&
+      editingEntry.endTime === nextEnd &&
+      editingEntry.breakMinutes === nextBreak;
+
     await saveShiftEntry({
       id: editingEntry?.id,
       createdAt: editingEntry?.createdAt,
       date: dateStr,
       jobId,
-      templateId: editingEntry?.templateId ?? null,
+      templateId: keepTemplateId ? editingEntry.templateId : null,
       title: isPaidLeave ? '有給' : title.trim() || jobsById.get(jobId)?.name || 'Shift',
       color: isPaidLeave ? '#14B8A6' : color,
       isPaidLeave,
@@ -135,9 +148,9 @@ export function DayDetailPanel({
           ? Number(paidLeavePayOverride) || 0
           : null,
       isAllDay: false,
-      startTime: isPaidLeave ? null : startTime,
-      endTime: isPaidLeave ? null : endTime,
-      breakMinutes: isPaidLeave ? 0 : Math.max(0, breakMinutes),
+      startTime: nextStart,
+      endTime: nextEnd,
+      breakMinutes: nextBreak,
       location: location.trim(),
       notes: entryNotes.trim(),
     });
@@ -183,7 +196,7 @@ export function DayDetailPanel({
     });
   };
 
-  const handleAddNote = async (e: React.FormEvent) => {
+  const handleAddNote = async (e: FormEvent) => {
     e.preventDefault();
     const txt = noteInput.trim();
     if (!txt) return;

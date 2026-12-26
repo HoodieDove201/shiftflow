@@ -44,7 +44,7 @@ export async function syncNativeStatusBar(theme: ThemeMode): Promise<void> {
       // In @capacitor/status-bar, Style.Dark means light icons on dark background
       await StatusBar.setStyle({ style: Style.Dark });
     } else {
-      await StatusBar.setBackgroundColor({ color: '#F4F5F7' });
+      await StatusBar.setBackgroundColor({ color: '#F4F4F6' });
       // Style.Light means dark icons on light background
       await StatusBar.setStyle({ style: Style.Light });
     }

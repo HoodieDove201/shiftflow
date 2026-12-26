@@ -45,7 +45,7 @@ export function toGoogleCalendarEventId(entryId: string): string {
 /**
  * Pure UTC calendar math to advance YYYY-MM-DD by 1 day.
  */
-export function addOneDay(dateStr: string): string {
+function addOneDay(dateStr: string): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + 1));
   const ny = dt.getUTCFullYear();
@@ -141,7 +141,7 @@ export function buildCalendarEventPayload(
   };
 }
 
-export function computeEventSyncHash(entry: ShiftEntry, job: Job | undefined): string {
+function computeEventSyncHash(entry: ShiftEntry, job: Job | undefined): string {
   const colorId = getGoogleCalendarColorId(
     entry.isPaidLeave || entry.isAllDay ? null : entry.startTime
   );
@@ -198,7 +198,7 @@ async function classifyCalendarError(res: Response, stepLabel: string): Promise<
   return new Error(`${stepLabel} (${res.status}).`);
 }
 
-export async function ensureShiftFlowCalendar(
+async function ensureShiftFlowCalendar(
   accessToken: string,
   existingCalendarId: string | null,
   timeZone: string

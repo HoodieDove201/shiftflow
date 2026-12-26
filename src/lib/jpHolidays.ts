@@ -120,7 +120,3 @@ export function getJapaneseHoliday(dateStr: string): JapaneseHoliday | undefined
   if (!Number.isFinite(year)) return undefined;
   return getJapaneseHolidaysForYear(year).get(dateStr);
 }
-
-export function isJapaneseHoliday(dateStr: string): boolean {
-  return Boolean(getJapaneseHoliday(dateStr));
-}

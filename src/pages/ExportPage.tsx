@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Check, Copy, Plus, Save, Share2, Trash2 } from 'lucide-react';
 import {
@@ -7,7 +7,7 @@ import {
   saveExportPreset,
   softDeleteExportPreset,
 } from '../db/database';
-import { isJobActive } from '../lib/dateUtils';
+import { formatYearMonth, isJobActive } from '../lib/dateUtils';
 import { formatShiftExport } from '../lib/exportFormatter';
 import { isNativePlatform, shareShiftText } from '../lib/native/platform';
 import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
@@ -25,10 +25,10 @@ interface ExportPageProps {
 }
 
 export function ExportPage({ onOpenSettings }: ExportPageProps) {
-  const now = new Date();
-  const [month, setMonth] = useState(
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  );
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return formatYearMonth(now.getFullYear(), now.getMonth() + 1);
+  });
   const [selectedPresetId, setSelectedPresetId] = useState<string>('');
   const [selectedJobId, setSelectedJobId] = useState<string>('');
 
@@ -56,6 +56,15 @@ export function ExportPage({ onOpenSettings }: ExportPageProps) {
   const [manualOutput, setManualOutput] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const jobs = useLiveQuery(async () => {
     const rows = await db.jobs.toArray();
@@ -81,30 +90,33 @@ export function ExportPage({ onOpenSettings }: ExportPageProps) {
     void ensureDefaultExportPreset();
   }, []);
 
-  const applyPresetToDraft = (p: ExportPreset) => {
-    setSelectedPresetId(p.id);
-    setPresetName(p.name);
-    const availableJobs = jobs ?? [];
-    const fallbackJob = availableJobs.find(isJobActive) ?? availableJobs[0];
-    const nextJobId =
-      p.jobId && (jobs === undefined || availableJobs.some((j) => j.id === p.jobId))
-        ? p.jobId
-        : fallbackJob?.id ?? '';
-    setSelectedJobId(nextJobId);
-    setHeaderTemplate(p.headerTemplate);
-    setDayListMode(p.dayListMode);
-    setDateFormat(p.dateFormat);
-    setTimeFormat(p.timeFormat);
-    setTimeSeparator(p.timeSeparator);
-    setUseFullwidthDigits(p.useFullwidthDigits);
-    setIncludeShiftTitle(p.includeShiftTitle);
-    setIncludeBreak(p.includeBreak);
-    setOffDayLabel(p.offDayLabel);
-    setIncludeSummary(p.includeSummary);
-    setNextMonthPrefix(p.nextMonthPrefix);
-    setFooterText(p.footerText);
-    setManualOutput(null);
-  };
+  const applyPresetToDraft = useCallback(
+    (p: ExportPreset) => {
+      setSelectedPresetId(p.id);
+      setPresetName(p.name);
+      const availableJobs = jobs ?? [];
+      const fallbackJob = availableJobs.find(isJobActive) ?? availableJobs[0];
+      const nextJobId =
+        p.jobId && (jobs === undefined || availableJobs.some((j) => j.id === p.jobId))
+          ? p.jobId
+          : fallbackJob?.id ?? '';
+      setSelectedJobId(nextJobId);
+      setHeaderTemplate(p.headerTemplate);
+      setDayListMode(p.dayListMode);
+      setDateFormat(p.dateFormat);
+      setTimeFormat(p.timeFormat);
+      setTimeSeparator(p.timeSeparator);
+      setUseFullwidthDigits(p.useFullwidthDigits);
+      setIncludeShiftTitle(p.includeShiftTitle);
+      setIncludeBreak(p.includeBreak);
+      setOffDayLabel(p.offDayLabel);
+      setIncludeSummary(p.includeSummary);
+      setNextMonthPrefix(p.nextMonthPrefix);
+      setFooterText(p.footerText);
+      setManualOutput(null);
+    },
+    [jobs]
+  );
 
   useEffect(() => {
     if (jobs === undefined) return;
@@ -123,7 +135,7 @@ export function ExportPage({ onOpenSettings }: ExportPageProps) {
     if (presets && presets.length > 0 && !selectedPresetId) {
       applyPresetToDraft(presets[0]);
     }
-  }, [presets, selectedPresetId]);
+  }, [applyPresetToDraft, presets, selectedPresetId]);
 
   const activeJob = useMemo(
     () => (jobs ?? []).find((j) => j.id === selectedJobId) ?? null,
@@ -199,7 +211,13 @@ export function ExportPage({ onOpenSettings }: ExportPageProps) {
 
   const showToast = (msg: string) => {
     setStatusNotice(msg);
-    window.setTimeout(() => setStatusNotice(null), 2200);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setStatusNotice(null);
+      toastTimerRef.current = null;
+    }, 2200);
   };
 
   const handleSavePreset = async (asNew: boolean) => {
@@ -243,7 +261,13 @@ export function ExportPage({ onOpenSettings }: ExportPageProps) {
       await navigator.clipboard.writeText(displayOutput);
       setCopied(true);
       showToast('Copied shift text to clipboard!');
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 1800);
     } catch {
       showToast('Select text manually to copy.');
     }

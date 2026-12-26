@@ -1,21 +1,30 @@
 import { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, Cloud, Loader2, WifiOff } from 'lucide-react';
 import { useSync } from '../../context/SyncContext';
+import { isNativeAndroid } from '../../lib/native/platform';
 
 export function WelcomeGate() {
   const { clientId, hasEnvClientId, connectGoogle, continueOffline, errorMessage } = useSync();
+  const isAndroid = isNativeAndroid();
+  const hideClientIdSetup = hasEnvClientId || isAndroid;
   const [localClientId, setLocalClientId] = useState(clientId);
-  const [showSetup, setShowSetup] = useState(!clientId);
+  const [showSetup, setShowSetup] = useState(!hideClientIdSetup && !clientId);
   const [connecting, setConnecting] = useState(false);
 
   const handleGoogleConnect = async () => {
-    const idToUse = (hasEnvClientId ? clientId : localClientId).trim();
-    if (!idToUse) {
-      setShowSetup(true);
+    if (!hideClientIdSetup) {
+      const idToUse = localClientId.trim();
+      if (!idToUse) {
+        setShowSetup(true);
+        return;
+      }
+      setConnecting(true);
+      await connectGoogle(idToUse);
+      setConnecting(false);
       return;
     }
     setConnecting(true);
-    await connectGoogle(hasEnvClientId ? undefined : idToUse);
+    await connectGoogle();
     setConnecting(false);
   };
 
@@ -84,7 +93,7 @@ export function WelcomeGate() {
             <span>{connecting ? 'Connecting Google Account...' : 'Continue with Google'}</span>
           </button>
 
-          {!hasEnvClientId && (
+          {!hideClientIdSetup && (
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 overflow-hidden">
               <button
                 type="button"

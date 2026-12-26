@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { db } from '../db/database';
+import { formatMonthHeading, formatYearMonth, shiftYearMonth } from '../lib/dateUtils';
 import { getColorOption, renderBadgeIcon } from '../lib/icons';
 import {
   calculateMonthlyReport,
@@ -30,7 +31,7 @@ export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
     return rows.filter((e) => !e.deletedAt);
   }, []);
 
-  const monthStr = `${viewDate.year}-${String(viewDate.month).padStart(2, '0')}`;
+  const monthStr = formatYearMonth(viewDate.year, viewDate.month);
   const allJobs = jobs ?? [];
   const allEntries = entries ?? [];
 
@@ -43,7 +44,7 @@ export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
     let total = 0;
     let minutes = 0;
     for (let m = 1; m <= 12; m += 1) {
-      const mStr = `${viewDate.year}-${String(m).padStart(2, '0')}`;
+      const mStr = formatYearMonth(viewDate.year, m);
       const r = calculateMonthlyReport(mStr, allJobs, allEntries);
       total += r.grandTotalPay;
       minutes += r.totalNetMinutes;
@@ -52,16 +53,10 @@ export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
   }, [allEntries, allJobs, viewDate.year]);
 
   const shiftMonth = (delta: number) => {
-    setViewDate((prev) => {
-      const dt = new Date(Date.UTC(prev.year, prev.month - 1 + delta, 1));
-      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1 };
-    });
+    setViewDate((prev) => shiftYearMonth(prev, delta));
   };
 
-  const monthLabel = new Date(Date.UTC(viewDate.year, viewDate.month - 1, 1)).toLocaleDateString(
-    'en-US',
-    { month: 'short', year: 'numeric', timeZone: 'UTC' }
-  );
+  const monthLabel = formatMonthHeading(viewDate.year, viewDate.month);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 safe-top sm:px-6 sm:py-6">
