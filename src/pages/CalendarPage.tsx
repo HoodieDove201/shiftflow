@@ -8,9 +8,8 @@ import { triggerLightHaptic } from '../lib/native/platform';
 import { calculateMonthlyReport, formatYen } from '../lib/salary';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
 import { DayDetailPanel } from '../components/calendar/DayDetailSheet';
-import { PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
+import { isCustomBrush, PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
 import { HeaderSyncActions } from '../components/layout/HeaderSyncActions';
-import { ShiftTemplateModal } from '../components/shifts/ShiftTemplateModal';
 import type { DayNote, ShiftEntry } from '../types/models';
 
 interface CalendarPageProps {
@@ -30,7 +29,6 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
   const [paintMode, setPaintMode] = useState(false);
   const [activeBrush, setActiveBrush] = useState<PaintBrush>(null);
   const [paidLeaveJobId, setPaidLeaveJobId] = useState('');
-  const [newTemplateOpen, setNewTemplateOpen] = useState(false);
 
   const jobs = useLiveQuery(async () => {
     const rows = await db.jobs.toArray();
@@ -178,7 +176,24 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
 
     if (activeBrush.kind === 'template') {
       const tmpl = activeBrush.template;
-      const existingSame = dayList.find((e) => !e.isPaidLeave && e.templateId === tmpl.id);
+      const isCustom = isCustomBrush(activeBrush);
+      const effectiveStart = activeBrush.customStartTime ?? tmpl.startTime;
+      const effectiveEnd = activeBrush.customEndTime ?? tmpl.endTime;
+      const effectiveBreak = activeBrush.customBreakMinutes ?? tmpl.breakMinutes;
+      const effectiveIsAllDay = isCustom ? false : tmpl.isAllDay;
+
+      const existingSame = isCustom
+        ? dayList.find(
+            (e) =>
+              !e.isPaidLeave &&
+              e.jobId === tmpl.jobId &&
+              e.title === tmpl.title &&
+              e.startTime === effectiveStart &&
+              e.endTime === effectiveEnd &&
+              e.breakMinutes === effectiveBreak
+          )
+        : dayList.find((e) => !e.isPaidLeave && e.templateId === tmpl.id);
+
       triggerLightHaptic();
       if (existingSame) {
         await softDeleteShiftEntry(existingSame.id);
@@ -186,16 +201,16 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
         await saveShiftEntry({
           date: dateStr,
           jobId: tmpl.jobId,
-          templateId: tmpl.id,
+          templateId: isCustom ? null : tmpl.id,
           title: tmpl.title,
           color: tmpl.color,
           isPaidLeave: false,
           paidLeaveHours: null,
           paidLeavePayOverride: null,
-          isAllDay: tmpl.isAllDay,
-          startTime: tmpl.isAllDay ? null : tmpl.startTime,
-          endTime: tmpl.isAllDay ? null : tmpl.endTime,
-          breakMinutes: tmpl.breakMinutes,
+          isAllDay: effectiveIsAllDay,
+          startTime: effectiveIsAllDay ? null : effectiveStart,
+          endTime: effectiveIsAllDay ? null : effectiveEnd,
+          breakMinutes: effectiveBreak,
           location: tmpl.location,
           notes: '',
         });
@@ -325,7 +340,6 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
           paidLeaveJobId={paidLeaveJobId}
           onChangePaidLeaveJobId={setPaidLeaveJobId}
           onSelectBrush={setActiveBrush}
-          onOpenNewTemplate={() => setNewTemplateOpen(true)}
           onClose={() => setPaintMode(false)}
         />
       </div>
@@ -391,15 +405,6 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
           </div>
         </div>
       )}
-
-      <ShiftTemplateModal
-        open={newTemplateOpen}
-        initialTemplate={null}
-        defaultJobId={activeJobs[0]?.id ?? ''}
-        jobs={activeJobs}
-        defaultSortOrder={activeTemplates.length}
-        onClose={() => setNewTemplateOpen(false)}
-      />
     </div>
   );
 }
