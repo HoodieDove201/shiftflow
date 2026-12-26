@@ -54,44 +54,22 @@ export function addOneDay(dateStr: string): string {
   return `${ny}-${nm}-${nd}`;
 }
 
-export function mapHexToGoogleColorId(hex: string, isPaidLeave: boolean): string {
-  if (isPaidLeave) return '7'; // Peacock (teal)
-  const clean = hex.trim().toUpperCase();
-  switch (clean) {
-    case '#3B82F6':
-    case '#2563EB':
-    case '#1D4ED8':
-    case '#0EA5E9':
-      return '9'; // Blueberry
-    case '#F59E0B':
-    case '#EAB308':
-    case '#D97706':
-      return '5'; // Banana
-    case '#EF4444':
-    case '#DC2626':
-    case '#E11D48':
-    case '#F43F5E':
-      return '11'; // Tomato
-    case '#10B981':
-    case '#059669':
-    case '#22C55E':
-      return '10'; // Basil
-    case '#8B5CF6':
-    case '#7C3AED':
-    case '#A855F7':
-      return '3'; // Grape
-    case '#EC4899':
-    case '#DB2777':
-      return '4'; // Flamingo
-    case '#F97316':
-    case '#EA580C':
-      return '6'; // Tangerine
-    case '#14B8A6':
-    case '#0D9488':
-      return '7'; // Peacock
-    default:
-      return '9';
+/**
+ * Strictly two Google Calendar colors based on shift start time:
+ * - '6' (Tangerine / Orange) for morning/daytime shifts (06:00–15:59) and all-day/有給 fallback
+ * - '9' (Blueberry / Blue) for night shifts (16:00–05:59)
+ */
+export function getGoogleCalendarColorId(startTime: string | null): string {
+  if (!startTime) return '6';
+  const [hStr, mStr] = startTime.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr ?? 0);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return '6';
+  const totalMinutes = h * 60 + m;
+  if (totalMinutes >= 360 && totalMinutes < 960) {
+    return '6'; // Orange (06:00 - 15:59)
   }
+  return '9'; // Blue (16:00 - 05:59)
 }
 
 export function buildCalendarEventPayload(
@@ -100,7 +78,9 @@ export function buildCalendarEventPayload(
   timeZone: string
 ): GoogleCalendarEventPayload {
   const id = toGoogleCalendarEventId(entry.id);
-  const colorId = mapHexToGoogleColorId(entry.color, entry.isPaidLeave);
+  const colorId = getGoogleCalendarColorId(
+    entry.isPaidLeave || entry.isAllDay ? null : entry.startTime
+  );
 
   const descriptionParts: string[] = [];
   if (job?.name) {
@@ -162,6 +142,9 @@ export function buildCalendarEventPayload(
 }
 
 export function computeEventSyncHash(entry: ShiftEntry, job: Job | undefined): string {
+  const colorId = getGoogleCalendarColorId(
+    entry.isPaidLeave || entry.isAllDay ? null : entry.startTime
+  );
   return JSON.stringify([
     entry.deletedAt ?? '',
     entry.date,
@@ -171,7 +154,7 @@ export function computeEventSyncHash(entry: ShiftEntry, job: Job | undefined): s
     entry.isPaidLeave ? 1 : 0,
     entry.title,
     job?.name ?? '',
-    entry.color,
+    colorId,
     entry.breakMinutes,
     entry.location,
     entry.notes,

@@ -76,6 +76,41 @@ describe('Google Calendar sync helpers', () => {
     expect(timed.description).toContain('Break: 30 min');
     expect(timed.description).toContain('Close kitchen');
 
+    const morning06 = buildCalendarEventPayload(
+      makeShift({ startTime: '06:00', endTime: '12:00' }),
+      sampleJob,
+      'Asia/Tokyo'
+    );
+    expect(morning06.colorId).toBe('6');
+
+    const morning10 = buildCalendarEventPayload(
+      makeShift({ startTime: '10:00', endTime: '15:59' }),
+      sampleJob,
+      'Asia/Tokyo'
+    );
+    expect(morning10.colorId).toBe('6');
+
+    const afternoon1559 = buildCalendarEventPayload(
+      makeShift({ startTime: '15:59', endTime: '20:00' }),
+      sampleJob,
+      'Asia/Tokyo'
+    );
+    expect(afternoon1559.colorId).toBe('6');
+
+    const night16 = buildCalendarEventPayload(
+      makeShift({ startTime: '16:00', endTime: '22:00' }),
+      sampleJob,
+      'Asia/Tokyo'
+    );
+    expect(night16.colorId).toBe('9');
+
+    const early02 = buildCalendarEventPayload(
+      makeShift({ startTime: '02:00', endTime: '05:30' }),
+      sampleJob,
+      'Asia/Tokyo'
+    );
+    expect(early02.colorId).toBe('9');
+
     const overnight = buildCalendarEventPayload(
       makeShift({ startTime: '22:00', endTime: '05:00' }),
       sampleJob,
@@ -83,6 +118,7 @@ describe('Google Calendar sync helpers', () => {
     );
     expect(overnight.start).toEqual({ dateTime: '2026-12-26T22:00:00', timeZone: 'Asia/Tokyo' });
     expect(overnight.end).toEqual({ dateTime: '2026-12-27T05:00:00', timeZone: 'Asia/Tokyo' });
+    expect(overnight.colorId).toBe('9');
 
     const paidLeave = buildCalendarEventPayload(
       makeShift({ isPaidLeave: true, startTime: null, endTime: null, title: '有給' }),
@@ -92,7 +128,7 @@ describe('Google Calendar sync helpers', () => {
     expect(paidLeave.summary).toBe('有給 (GrillRon)');
     expect(paidLeave.start).toEqual({ date: '2026-12-26' });
     expect(paidLeave.end).toEqual({ date: '2026-12-27' });
-    expect(paidLeave.colorId).toBe('7');
+    expect(paidLeave.colorId).toBe('6');
   });
 
   it('creates ShiftFlow calendar, skips unchanged shifts, updates edits, and deletes removed shifts', async () => {
