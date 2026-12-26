@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Job, ShiftEntry } from '../../types/models';
 import {
+  CalendarSyncPartialError,
   buildCalendarEventPayload,
   syncShiftsToGoogleCalendar,
   toGoogleCalendarEventId,
@@ -225,5 +226,122 @@ describe('Google Calendar sync helpers', () => {
     });
     expect(pass4.deletedCount).toBe(1);
     expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
+  });
+
+  it('retries 403 rateLimitExceeded and succeeds', async () => {
+    let attempts = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && url.includes('/calendars/cal_1')) {
+        return new Response(JSON.stringify({ id: 'cal_1' }), { status: 200 });
+      }
+      if (method === 'POST' && url.includes('/events')) {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Response(
+            JSON.stringify({
+              error: { errors: [{ reason: 'rateLimitExceeded' }], message: 'Rate Limit Exceeded' },
+            }),
+            { status: 403 }
+          );
+        }
+        return new Response(JSON.stringify({ id: 'ok' }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const result = await syncShiftsToGoogleCalendar('tok_1', {
+      calendarId: 'cal_1',
+      jobs: [sampleJob],
+      entries: [makeShift()],
+      syncedHashes: {},
+      timeZone: 'Asia/Tokyo',
+    });
+
+    expect(attempts).toBe(2);
+    expect(result.syncedCount).toBe(1);
+  });
+
+  it('retries timed-to-all-day PUT 400 error with explicit dateTime: null', async () => {
+    const putBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && url.includes('/calendars/cal_1')) {
+        return new Response(JSON.stringify({ id: 'cal_1' }), { status: 200 });
+      }
+      if (method === 'PUT' && url.includes('/events/')) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        putBodies.push(body);
+        if (putBodies.length === 1) {
+          return new Response(JSON.stringify({ error: { message: 'Invalid start/end' } }), {
+            status: 400,
+          });
+        }
+        return new Response(JSON.stringify({ id: 'updated' }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const paidShift = makeShift({ isPaidLeave: true });
+    const result = await syncShiftsToGoogleCalendar('tok_1', {
+      calendarId: 'cal_1',
+      jobs: [sampleJob],
+      entries: [paidShift],
+      syncedHashes: { [paidShift.id]: 'old_timed_hash' },
+      timeZone: 'Asia/Tokyo',
+    });
+
+    expect(putBodies).toHaveLength(2);
+    expect(putBodies[1].start).toEqual({ date: '2026-12-26', dateTime: null });
+    expect(putBodies[1].end).toEqual({ date: '2026-12-27', dateTime: null });
+    expect(result.syncedCount).toBe(1);
+  });
+
+  it('reports progress and preserves completed hashes in CalendarSyncPartialError', async () => {
+    const shiftA = makeShift({ id: '01950000-0000-7000-8000-0000000000a1', date: '2026-12-26' });
+    const shiftB = makeShift({ id: '01950000-0000-7000-8000-0000000000a2', date: '2026-12-27' });
+    const progressCalls: Array<[number, number]> = [];
+    let postCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && url.includes('/calendars/cal_1')) {
+        return new Response(JSON.stringify({ id: 'cal_1' }), { status: 200 });
+      }
+      if (method === 'POST' && url.includes('/events')) {
+        postCalls += 1;
+        if (postCalls === 1) {
+          return new Response(JSON.stringify({ id: 'ok' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: { message: 'Boom' } }), { status: 400 });
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    let caught: unknown;
+    try {
+      await syncShiftsToGoogleCalendar('tok_1', {
+        calendarId: 'cal_1',
+        jobs: [sampleJob],
+        entries: [shiftA, shiftB],
+        syncedHashes: {},
+        timeZone: 'Asia/Tokyo',
+        onProgress: (done, total) => progressCalls.push([done, total]),
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(CalendarSyncPartialError);
+    const partial = caught as CalendarSyncPartialError;
+    expect(partial.calendarId).toBe('cal_1');
+    expect(Object.keys(partial.syncedHashes)).toHaveLength(1);
+    expect(progressCalls).toEqual([
+      [0, 2],
+      [1, 2],
+    ]);
   });
 });

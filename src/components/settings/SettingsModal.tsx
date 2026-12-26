@@ -29,9 +29,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     calendarSyncEnabled,
     setCalendarSyncEnabled,
     calendarSyncStatus,
+    calendarSyncProgress,
     calendarLastSyncAt,
     calendarErrorMessage,
     syncCalendarNow,
+    cancelCalendarSync,
     theme,
     setTheme,
     colorWeekends,
@@ -321,33 +323,48 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               </button>
             </div>
 
-            {calendarSyncEnabled && (
-              <button
-                type="button"
-                disabled={calendarSyncStatus === 'syncing'}
-                onClick={() => void syncCalendarNow()}
-                className={`w-full h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                  calendarSyncStatus === 'needs_permission'
-                    ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
-                    : 'bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
-                }`}
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${calendarSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
-                />
-                <span>
-                  {calendarSyncStatus === 'syncing'
-                    ? 'Syncing Calendar...'
-                    : calendarSyncStatus === 'needs_permission'
-                    ? 'Grant Calendar Access'
-                    : 'Sync Calendar Now'}
-                </span>
-              </button>
-            )}
-
             {calendarErrorMessage && (
               <div className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-xs text-[var(--warning-text)]">
                 {calendarErrorMessage}
+              </div>
+            )}
+
+            {calendarSyncEnabled && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={calendarSyncStatus === 'syncing'}
+                  onClick={() => void syncCalendarNow()}
+                  className={`flex-1 min-w-[140px] h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed ${
+                    calendarSyncStatus === 'needs_permission'
+                      ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
+                      : 'bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      calendarSyncStatus === 'syncing' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>
+                    {calendarSyncStatus === 'syncing'
+                      ? calendarSyncProgress && calendarSyncProgress.total > 0
+                        ? `Syncing Calendar (${calendarSyncProgress.done}/${calendarSyncProgress.total})...`
+                        : 'Syncing Calendar...'
+                      : calendarSyncStatus === 'needs_permission'
+                      ? 'Grant Calendar Access'
+                      : 'Sync Calendar Now'}
+                  </span>
+                </button>
+                {calendarSyncStatus === 'syncing' && (
+                  <button
+                    type="button"
+                    onClick={cancelCalendarSync}
+                    className="h-10 px-3.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs font-medium text-amber-400 hover:bg-amber-500/25 cursor-pointer"
+                  >
+                    Cancel / Reset
+                  </button>
+                )}
               </div>
             )}
           </section>

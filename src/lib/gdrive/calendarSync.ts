@@ -15,6 +15,25 @@ export interface GoogleCalendarEventPayload {
   end: { date: string } | { dateTime: string; timeZone: string };
 }
 
+export class CalendarSyncPartialError extends Error {
+  readonly calendarId: string;
+  readonly createdCalendar: boolean;
+  readonly syncedHashes: Record<string, string>;
+
+  constructor(
+    message: string,
+    calendarId: string,
+    createdCalendar: boolean,
+    syncedHashes: Record<string, string>
+  ) {
+    super(message);
+    this.name = 'CalendarSyncPartialError';
+    this.calendarId = calendarId;
+    this.createdCalendar = createdCalendar;
+    this.syncedHashes = syncedHashes;
+  }
+}
+
 export interface CalendarSyncResult {
   calendarId: string;
   createdCalendar: boolean;
@@ -22,6 +41,83 @@ export interface CalendarSyncResult {
   syncedCount: number;
   deletedCount: number;
   syncedAt: string;
+}
+
+const RATE_LIMIT_DELAYS_MS = [800, 1600];
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+function isRateLimitResponse(res: Response, bodyText: string): boolean {
+  if (res.status === 429) return true;
+  if (res.status === 403) {
+    const lower = bodyText.toLowerCase();
+    return (
+      lower.includes('ratelimitexceeded') ||
+      lower.includes('userratelimitexceeded') ||
+      lower.includes('quotaexceeded')
+    );
+  }
+  return false;
+}
+
+async function fetchCalendarWithRetry(
+  url: string,
+  init: RequestInit,
+  stepLabel: string,
+  signal?: AbortSignal
+): Promise<Response> {
+  for (let attempt = 0; attempt <= RATE_LIMIT_DELAYS_MS.length; attempt += 1) {
+    const res = await fetchWithTimeout(
+      url,
+      { ...init, signal },
+      12_000,
+      stepLabel
+    );
+    if (res.ok || (res.status !== 429 && res.status !== 403)) {
+      return res;
+    }
+    const bodyText = await res.clone().text().catch(() => '');
+    if (!isRateLimitResponse(res, bodyText) || attempt >= RATE_LIMIT_DELAYS_MS.length) {
+      return res;
+    }
+    await sleepAbortable(RATE_LIMIT_DELAYS_MS[attempt], signal);
+  }
+  throw new Error(`${stepLabel} failed.`);
+}
+
+function withExplicitNullClearedBounds(
+  payload: GoogleCalendarEventPayload
+): Record<string, unknown> {
+  const isAllDay = 'date' in payload.start;
+  if (isAllDay) {
+    return {
+      ...payload,
+      start: { date: (payload.start as { date: string }).date, dateTime: null },
+      end: { date: (payload.end as { date: string }).date, dateTime: null },
+    };
+  }
+  return {
+    ...payload,
+    start: { ...(payload.start as { dateTime: string; timeZone: string }), date: null },
+    end: { ...(payload.end as { dateTime: string; timeZone: string }), date: null },
+  };
 }
 
 /**
@@ -201,18 +297,19 @@ async function classifyCalendarError(res: Response, stepLabel: string): Promise<
 async function ensureShiftFlowCalendar(
   accessToken: string,
   existingCalendarId: string | null,
-  timeZone: string
+  timeZone: string,
+  signal?: AbortSignal
 ): Promise<{ calendarId: string; created: boolean }> {
   const cleanId = existingCalendarId?.trim() || null;
 
   if (cleanId) {
-    const checkRes = await fetchWithTimeout(
+    const checkRes = await fetchCalendarWithRetry(
       `${CALENDAR_API}/calendars/${encodeURIComponent(cleanId)}`,
       {
         headers: { Authorization: `Bearer ${accessToken}` },
       },
-      12_000,
-      'Google Calendar check'
+      'Google Calendar check',
+      signal
     );
 
     if (checkRes.ok) {
@@ -223,7 +320,7 @@ async function ensureShiftFlowCalendar(
     }
   }
 
-  const createRes = await fetchWithTimeout(
+  const createRes = await fetchCalendarWithRetry(
     `${CALENDAR_API}/calendars`,
     {
       method: 'POST',
@@ -237,8 +334,8 @@ async function ensureShiftFlowCalendar(
         timeZone,
       }),
     },
-    12_000,
-    'Google Calendar create'
+    'Google Calendar create',
+    signal
   );
 
   if (!createRes.ok) {
@@ -254,7 +351,7 @@ async function ensureShiftFlowCalendar(
 
 async function runWithConcurrency<T>(
   tasks: Array<() => Promise<T>>,
-  limit = 3
+  limit = 2
 ): Promise<T[]> {
   const results: T[] = new Array(tasks.length);
   let nextIdx = 0;
@@ -283,6 +380,8 @@ export async function syncShiftsToGoogleCalendar(
     entries: ShiftEntry[];
     syncedHashes: Record<string, string>;
     timeZone?: string;
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
   }
 ): Promise<CalendarSyncResult> {
   const tz =
@@ -293,7 +392,8 @@ export async function syncShiftsToGoogleCalendar(
   const { calendarId: resolvedCalendarId, created } = await ensureShiftFlowCalendar(
     accessToken,
     options.calendarId,
-    tz
+    tz,
+    options.signal
   );
 
   const encCalId = encodeURIComponent(resolvedCalendarId);
@@ -302,6 +402,7 @@ export async function syncShiftsToGoogleCalendar(
 
   let syncedCount = 0;
   let deletedCount = 0;
+  let completedTasks = 0;
   const tasks: Array<() => Promise<void>> = [];
 
   for (const entry of options.entries) {
@@ -311,20 +412,22 @@ export async function syncShiftsToGoogleCalendar(
     if (entry.deletedAt) {
       if (prevHash && prevHash !== 'DELETED') {
         tasks.push(async () => {
-          const delRes = await fetchWithTimeout(
+          const delRes = await fetchCalendarWithRetry(
             `${CALENDAR_API}/calendars/${encCalId}/events/${encodeURIComponent(eventId)}`,
             {
               method: 'DELETE',
               headers: { Authorization: `Bearer ${accessToken}` },
             },
-            12_000,
-            'Google Calendar delete'
+            'Google Calendar delete',
+            options.signal
           );
           if (!delRes.ok && delRes.status !== 404 && delRes.status !== 410) {
             throw await classifyCalendarError(delRes, 'Google Calendar delete failed');
           }
           nextHashes[entry.id] = 'DELETED';
           deletedCount += 1;
+          completedTasks += 1;
+          options.onProgress?.(completedTasks, tasks.length);
         });
       }
       continue;
@@ -338,8 +441,8 @@ export async function syncShiftsToGoogleCalendar(
 
     const payload = buildCalendarEventPayload(entry, job, tz);
     tasks.push(async () => {
-      const putEvent = async () =>
-        fetchWithTimeout(
+      const putEvent = async (bodyObj: object = payload) =>
+        fetchCalendarWithRetry(
           `${CALENDAR_API}/calendars/${encCalId}/events/${encodeURIComponent(eventId)}`,
           {
             method: 'PUT',
@@ -347,14 +450,14 @@ export async function syncShiftsToGoogleCalendar(
               Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json; charset=UTF-8',
             },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(bodyObj),
           },
-          12_000,
-          'Google Calendar update'
+          'Google Calendar update',
+          options.signal
         );
 
       const postEvent = async () =>
-        fetchWithTimeout(
+        fetchCalendarWithRetry(
           `${CALENDAR_API}/calendars/${encCalId}/events`,
           {
             method: 'POST',
@@ -364,20 +467,26 @@ export async function syncShiftsToGoogleCalendar(
             },
             body: JSON.stringify(payload),
           },
-          12_000,
-          'Google Calendar insert'
+          'Google Calendar insert',
+          options.signal
         );
 
       let res: Response;
       if (prevHash && prevHash !== 'DELETED') {
-        res = await putEvent();
+        res = await putEvent(payload);
+        if (res.status === 400) {
+          res = await putEvent(withExplicitNullClearedBounds(payload));
+        }
         if (res.status === 404) {
           res = await postEvent();
         }
       } else {
         res = await postEvent();
         if (res.status === 409) {
-          res = await putEvent();
+          res = await putEvent(payload);
+          if (res.status === 400) {
+            res = await putEvent(withExplicitNullClearedBounds(payload));
+          }
         }
       }
 
@@ -386,11 +495,22 @@ export async function syncShiftsToGoogleCalendar(
       }
       nextHashes[entry.id] = hash;
       syncedCount += 1;
+      completedTasks += 1;
+      options.onProgress?.(completedTasks, tasks.length);
     });
   }
 
   if (tasks.length > 0) {
-    await runWithConcurrency(tasks, 3);
+    options.onProgress?.(0, tasks.length);
+    try {
+      await runWithConcurrency(tasks, 2);
+    } catch (err) {
+      if (created || syncedCount > 0 || deletedCount > 0) {
+        const message = err instanceof Error ? err.message : 'Google Calendar sync failed.';
+        throw new CalendarSyncPartialError(message, resolvedCalendarId, created, nextHashes);
+      }
+      throw err;
+    }
   }
 
   return {

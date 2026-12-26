@@ -113,15 +113,17 @@ export function getActiveAccessToken(): string | null {
   return cachedAccessToken;
 }
 
-export function clearAccessToken() {
+export async function clearAccessToken(): Promise<void> {
   const token = cachedAccessToken ?? readPersistedToken()?.accessToken ?? null;
   cachedAccessToken = null;
   tokenExpiresAtMs = 0;
   removePersistedToken();
   if (isNativeAndroid()) {
-    void GoogleDriveAuth.clearToken({ token: token ?? undefined }).catch(() => {
+    try {
+      await GoogleDriveAuth.clearToken({ token: token ?? undefined });
+    } catch {
       // Ignore native clearToken errors when offline
-    });
+    }
     return;
   }
   if (token && window.google?.accounts?.oauth2?.revoke) {

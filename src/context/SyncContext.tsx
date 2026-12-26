@@ -22,7 +22,10 @@ import {
   getEnvGoogleClientId,
   requestGoogleAccessToken,
 } from '../lib/gdrive/auth';
-import { syncShiftsToGoogleCalendar } from '../lib/gdrive/calendarSync';
+import {
+  CalendarSyncPartialError,
+  syncShiftsToGoogleCalendar,
+} from '../lib/gdrive/calendarSync';
 import { syncWithGoogleDrive } from '../lib/gdrive/sync';
 import { isNativeAndroid, syncNativeStatusBar } from '../lib/native/platform';
 import type { GoogleAccountProfile, ThemeMode } from '../types/models';
@@ -61,15 +64,20 @@ interface SyncContextValue {
   calendarSyncEnabled: boolean;
   setCalendarSyncEnabled: (enabled: boolean) => void;
   calendarSyncStatus: CalendarSyncStatus;
+  calendarSyncProgress: { done: number; total: number } | null;
   calendarLastSyncAt: string | null;
   calendarErrorMessage: string | null;
   syncCalendarNow: () => Promise<void>;
+  cancelCalendarSync: () => void;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
   colorWeekends: boolean;
   setColorWeekends: (enabled: boolean) => void;
   saveClientId: (clientId: string) => Promise<void>;
-  connectGoogle: (overrideClientId?: string) => Promise<boolean>;
+  connectGoogle: (
+    overrideClientId?: string,
+    options?: { forceConsent?: boolean }
+  ) => Promise<boolean>;
   continueOffline: () => Promise<void>;
   syncNow: (interactiveIfNeeded?: boolean) => Promise<void>;
   cancelSync: () => void;
@@ -90,6 +98,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [calendarSyncEnabled, setCalendarSyncEnabledState] = useState(true);
   const [calendarSyncStatus, setCalendarSyncStatus] = useState<CalendarSyncStatus>('idle');
+  const [calendarSyncProgress, setCalendarSyncProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [calendarLastSyncAt, setCalendarLastSyncAt] = useState<string | null>(null);
   const [calendarErrorMessage, setCalendarErrorMessage] = useState<string | null>(null);
   const [theme, setThemeState] = useState<ThemeMode>('dark');
@@ -105,6 +117,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const hasUnsyncedChangesRef = useRef(false);
   const mutationSeqRef = useRef(0);
   const syncRunIdRef = useRef(0);
+  const calendarSyncRunIdRef = useRef(0);
+  const calendarAbortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<number | null>(null);
   const followUpTimerRef = useRef<number | null>(null);
@@ -115,6 +129,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (followUpTimerRef.current !== null) {
         window.clearTimeout(followUpTimerRef.current);
         followUpTimerRef.current = null;
+      }
+      if (calendarAbortRef.current) {
+        calendarAbortRef.current.abort();
+        calendarAbortRef.current = null;
       }
     };
   }, []);
@@ -133,22 +151,64 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const runCalendarSyncWithToken = useCallback(async (token: string) => {
     if (!calendarSyncEnabledRef.current || isCalendarSyncingRef.current) return;
+    const calRunId = ++calendarSyncRunIdRef.current;
+    const controller = new AbortController();
+    calendarAbortRef.current = controller;
     isCalendarSyncingRef.current = true;
     setCalendarSyncStatus('syncing');
+    setCalendarSyncProgress(null);
     setCalendarErrorMessage(null);
+    let watchdogId: number | null = null;
+
     try {
       const [snapshot, savedCalId, savedHashes] = await Promise.all([
         exportLocalSnapshot(),
         getSetting<string | null>('googleCalendarId', null),
         getSetting<Record<string, string>>('calendarSyncedHashes', {}),
       ]);
+      if (calendarSyncRunIdRef.current !== calRunId) return;
 
-      const result = await syncShiftsToGoogleCalendar(token, {
-        calendarId: savedCalId || snapshot.googleCalendarId || null,
-        jobs: snapshot.jobs,
-        entries: snapshot.shiftEntries,
-        syncedHashes: savedHashes ?? {},
+      const watchdog = new Promise<never>((_resolve, reject) => {
+        watchdogId = window.setTimeout(() => {
+          controller.abort();
+          reject(new Error('Google Calendar sync timed out. Tap Sync Calendar Now to retry.'));
+        }, 45_000);
       });
+
+      const runWith = (activeToken: string) =>
+        syncShiftsToGoogleCalendar(activeToken, {
+          calendarId: savedCalId || snapshot.googleCalendarId || null,
+          jobs: snapshot.jobs,
+          entries: snapshot.shiftEntries,
+          syncedHashes: savedHashes ?? {},
+          signal: controller.signal,
+          onProgress: (done, total) => {
+            if (calendarSyncRunIdRef.current === calRunId) {
+              setCalendarSyncProgress({ done, total });
+            }
+          },
+        });
+
+      let result;
+      let activeToken = token;
+      try {
+        result = await Promise.race([runWith(activeToken), watchdog]);
+      } catch (innerErr) {
+        const innerMsg = innerErr instanceof Error ? innerErr.message : '';
+        if (innerMsg === 'AUTH_EXPIRED' && isNativeAndroid()) {
+          await clearAccessToken();
+          const refreshed = await ensureFreshAccessToken({ interactive: false });
+          if (refreshed) {
+            activeToken = refreshed;
+            result = await Promise.race([runWith(activeToken), watchdog]);
+          } else {
+            throw innerErr;
+          }
+        } else {
+          throw innerErr;
+        }
+      }
+      if (calendarSyncRunIdRef.current !== calRunId) return;
 
       await Promise.all([
         setSetting('googleCalendarId', result.calendarId),
@@ -160,17 +220,26 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         // Propagate the newly created ShiftFlow calendar ID to Drive immediately
         // so the other device reuses the exact same secondary calendar.
         try {
-          await syncWithGoogleDrive(token);
+          await syncWithGoogleDrive(activeToken);
         } catch {
           // Will be propagated on the next Drive sync
         }
       }
 
+      if (calendarSyncRunIdRef.current !== calRunId) return;
       setCalendarLastSyncAt(result.syncedAt);
       setCalendarSyncStatus('synced');
     } catch (err) {
+      if (calendarSyncRunIdRef.current !== calRunId) return;
+      if (err instanceof CalendarSyncPartialError) {
+        await Promise.all([
+          setSetting('googleCalendarId', err.calendarId),
+          setSetting('calendarSyncedHashes', err.syncedHashes),
+        ]);
+      }
       const msg = err instanceof Error ? err.message : 'Google Calendar sync failed.';
       if (msg === 'CALENDAR_SCOPE_MISSING') {
+        void clearAccessToken();
         setCalendarSyncStatus('needs_permission');
         setCalendarErrorMessage('Tap "Grant Calendar Access" to approve Google Calendar sync.');
       } else if (msg === 'CALENDAR_API_DISABLED') {
@@ -179,6 +248,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           'Enable Google Calendar API in Google Cloud Console, then tap Sync Calendar.'
         );
       } else if (msg === 'AUTH_EXPIRED') {
+        void clearAccessToken();
         setCalendarSyncStatus('needs_permission');
         setCalendarErrorMessage('Google session expired. Tap "Grant Calendar Access" to reconnect.');
       } else if (!navigator.onLine) {
@@ -188,7 +258,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setCalendarErrorMessage(msg);
       }
     } finally {
-      isCalendarSyncingRef.current = false;
+      if (watchdogId !== null) window.clearTimeout(watchdogId);
+      if (calendarSyncRunIdRef.current === calRunId) {
+        calendarAbortRef.current = null;
+        isCalendarSyncingRef.current = false;
+        setCalendarSyncProgress(null);
+      }
     }
   }, []);
 
@@ -417,7 +492,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const connectGoogle = useCallback(
-    async (overrideClientId?: string): Promise<boolean> => {
+    async (
+      overrideClientId?: string,
+      options?: { forceConsent?: boolean }
+    ): Promise<boolean> => {
       const idToUse = (overrideClientId ?? effectiveClientId).trim();
       if (overrideClientId !== undefined) {
         await saveClientId(idToUse);
@@ -426,8 +504,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       setCalendarErrorMessage(null);
       setSyncStatus('syncing');
       try {
+        if (options?.forceConsent) {
+          await clearAccessToken();
+        }
         const token = await requestGoogleAccessToken(idToUse, {
-          prompt: 'select_account',
+          prompt: options?.forceConsent ? 'consent' : 'select_account',
           loginHint: account?.email,
         });
         const profile = await fetchGoogleProfile(token);
@@ -477,7 +558,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       void setSetting('calendarSyncEnabled', true);
     }
     if (calendarSyncStatus === 'needs_permission') {
-      await connectGoogle();
+      await connectGoogle(undefined, { forceConsent: true });
       return;
     }
     if (!navigator.onLine) {
@@ -536,10 +617,31 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [account, connectGoogle, effectiveClientId, runSyncWithToken]
   );
 
+  const cancelCalendarSync = useCallback(() => {
+    calendarSyncRunIdRef.current += 1;
+    if (calendarAbortRef.current) {
+      calendarAbortRef.current.abort();
+      calendarAbortRef.current = null;
+    }
+    isCalendarSyncingRef.current = false;
+    setCalendarSyncProgress(null);
+    setCalendarErrorMessage(null);
+    setCalendarSyncStatus(
+      calendarSyncEnabledRef.current ? (calendarLastSyncAt ? 'synced' : 'idle') : 'disabled'
+    );
+  }, [calendarLastSyncAt]);
+
   const cancelSync = useCallback(() => {
     syncRunIdRef.current += 1;
+    calendarSyncRunIdRef.current += 1;
+    if (calendarAbortRef.current) {
+      calendarAbortRef.current.abort();
+      calendarAbortRef.current = null;
+    }
     isSyncingRef.current = false;
+    isCalendarSyncingRef.current = false;
     pendingResyncRef.current = false;
+    setCalendarSyncProgress(null);
     clearPendingTimers();
     if (followUpTimerRef.current !== null) {
       window.clearTimeout(followUpTimerRef.current);
@@ -551,8 +653,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     syncRunIdRef.current += 1;
+    calendarSyncRunIdRef.current += 1;
+    if (calendarAbortRef.current) {
+      calendarAbortRef.current.abort();
+      calendarAbortRef.current = null;
+    }
     isSyncingRef.current = false;
+    isCalendarSyncingRef.current = false;
     pendingResyncRef.current = false;
+    setCalendarSyncProgress(null);
     hasUnsyncedChangesRef.current = false;
     setHasUnsyncedChanges(false);
     clearPendingTimers();
@@ -560,7 +669,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(followUpTimerRef.current);
       followUpTimerRef.current = null;
     }
-    clearAccessToken();
+    await clearAccessToken();
     setAccount(null);
     setOnboardingDone(false);
     setLastSyncAt(null);
@@ -754,9 +863,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         calendarSyncEnabled,
         setCalendarSyncEnabled,
         calendarSyncStatus,
+        calendarSyncProgress,
         calendarLastSyncAt,
         calendarErrorMessage,
         syncCalendarNow,
+        cancelCalendarSync,
         theme,
         setTheme,
         colorWeekends,
