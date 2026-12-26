@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  CalendarDays,
   Check,
   Cloud,
   LogOut,
@@ -21,8 +22,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     clientId,
     hasEnvClientId,
     syncStatus,
+    syncCountdownSec,
     lastSyncAt,
     errorMessage,
+    calendarSyncEnabled,
+    setCalendarSyncEnabled,
+    calendarSyncStatus,
+    calendarLastSyncAt,
+    calendarErrorMessage,
+    syncCalendarNow,
     theme,
     setTheme,
     colorWeekends,
@@ -128,7 +136,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Google Drive Sync
             </div>
-            <span className="text-xs text-[var(--text-secondary)] capitalize">{syncStatus.replace('_', ' ')}</span>
+            <span className="text-xs text-[var(--text-secondary)] capitalize">
+              {syncStatus === 'pending' && syncCountdownSec !== null
+                ? `Syncing in ${syncCountdownSec}s`
+                : syncStatus.replace('_', ' ')}
+            </span>
           </div>
 
           {account ? (
@@ -238,6 +250,85 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             </div>
           )}
         </section>
+
+        {/* Google Calendar Sync */}
+        {account && (
+          <section className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>Google Calendar</span>
+              </div>
+              <span className="text-xs text-[var(--text-secondary)] capitalize">
+                {calendarSyncStatus === 'disabled'
+                  ? 'Off'
+                  : calendarSyncStatus === 'needs_permission'
+                  ? 'Permission needed'
+                  : calendarSyncStatus.replace('_', ' ')}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold">Link to Google Calendar</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Mirror shifts &amp; 有給 to a dedicated &quot;ShiftFlow&quot; calendar
+                </div>
+                {calendarLastSyncAt && calendarSyncEnabled && (
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Last synced: {new Date(calendarLastSyncAt).toLocaleString()}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={calendarSyncEnabled}
+                aria-label="Link to Google Calendar"
+                onClick={() => setCalendarSyncEnabled(!calendarSyncEnabled)}
+                className={`relative w-11 h-6 rounded-full transition cursor-pointer shrink-0 ${
+                  calendarSyncEnabled ? 'bg-blue-500' : 'bg-zinc-600'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    calendarSyncEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {calendarSyncEnabled && (
+              <button
+                type="button"
+                disabled={calendarSyncStatus === 'syncing'}
+                onClick={() => void syncCalendarNow()}
+                className={`w-full h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                  calendarSyncStatus === 'needs_permission'
+                    ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
+                    : 'bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                }`}
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${calendarSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {calendarSyncStatus === 'syncing'
+                    ? 'Syncing Calendar...'
+                    : calendarSyncStatus === 'needs_permission'
+                    ? 'Grant Calendar Access'
+                    : 'Sync Calendar Now'}
+                </span>
+              </button>
+            )}
+
+            {calendarErrorMessage && (
+              <div className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-xs text-[var(--warning-text)]">
+                {calendarErrorMessage}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

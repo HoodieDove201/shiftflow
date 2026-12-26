@@ -1,4 +1,4 @@
-import { AlertCircle, CloudOff, Loader2, RefreshCw, Settings } from 'lucide-react';
+import { AlertCircle, Clock, CloudOff, Loader2, RefreshCw, Settings } from 'lucide-react';
 import { useSync } from '../../context/SyncContext';
 
 interface HeaderSyncActionsProps {
@@ -6,7 +6,7 @@ interface HeaderSyncActionsProps {
 }
 
 export function HeaderSyncActions({ onOpenSettings }: HeaderSyncActionsProps) {
-  const { account, syncStatus, hasUnsyncedChanges, syncNow } = useSync();
+  const { account, syncStatus, syncCountdownSec, hasUnsyncedChanges, syncNow } = useSync();
 
   const renderCompactSync = () => {
     if (!account) {
@@ -23,20 +23,31 @@ export function HeaderSyncActions({ onOpenSettings }: HeaderSyncActionsProps) {
       );
     }
 
-    if (syncStatus === 'syncing' || syncStatus === 'pending') {
+    if (syncStatus === 'pending') {
+      const secs = syncCountdownSec ?? 10;
       return (
         <button
           type="button"
-          onClick={syncStatus === 'pending' ? () => void syncNow(true) : onOpenSettings}
+          onClick={() => void syncNow(true)}
+          className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold tabular-nums bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 cursor-pointer"
+          title={`Syncing in ${secs}s — tap to sync now`}
+        >
+          <Clock className="w-3 h-3" />
+          <span>{secs}s</span>
+        </button>
+      );
+    }
+
+    if (syncStatus === 'syncing') {
+      return (
+        <button
+          type="button"
+          onClick={onOpenSettings}
           className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 cursor-pointer"
-          title={
-            syncStatus === 'pending'
-              ? 'Saving changes to Google Drive...'
-              : 'Syncing — tap to view or cancel'
-          }
+          title="Syncing — tap to view or cancel"
         >
           <Loader2 className="w-3 h-3 animate-spin" />
-          <span>{syncStatus === 'pending' ? 'Saving...' : 'Syncing'}</span>
+          <span>Syncing</span>
         </button>
       );
     }

@@ -103,6 +103,7 @@ export interface GoogleAccountProfile {
 export interface SyncSnapshot {
   schemaVersion: 1;
   updatedAt: string;
+  googleCalendarId?: string | null;
   jobs: Job[];
   shiftTemplates: ShiftTemplate[];
   shiftEntries: ShiftEntry[];

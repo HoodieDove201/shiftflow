@@ -225,17 +225,20 @@ export async function clearAllSyncedTables(): Promise<void> {
 }
 
 export async function exportLocalSnapshot(): Promise<SyncSnapshot> {
-  const [jobs, shiftTemplates, shiftEntries, dayNotes, exportPresets] = await Promise.all([
-    db.jobs.toArray(),
-    db.shiftTemplates.toArray(),
-    db.shiftEntries.toArray(),
-    db.dayNotes.toArray(),
-    db.exportPresets.toArray(),
-  ]);
+  const [jobs, shiftTemplates, shiftEntries, dayNotes, exportPresets, googleCalendarId] =
+    await Promise.all([
+      db.jobs.toArray(),
+      db.shiftTemplates.toArray(),
+      db.shiftEntries.toArray(),
+      db.dayNotes.toArray(),
+      db.exportPresets.toArray(),
+      getSetting<string | null>('googleCalendarId', null),
+    ]);
 
   return {
     schemaVersion: 1,
     updatedAt: nowIso(),
+    googleCalendarId: googleCalendarId || null,
     jobs,
     shiftTemplates,
     shiftEntries,
@@ -269,6 +272,12 @@ export async function applySnapshotToLocalDb(
       }
     }
   );
+  if (typeof snapshot.googleCalendarId === 'string' && snapshot.googleCalendarId.trim().length > 0) {
+    const existingCalId = await getSetting<string | null>('googleCalendarId', null);
+    if (!existingCalId) {
+      await setSetting('googleCalendarId', snapshot.googleCalendarId.trim());
+    }
+  }
   if (options?.notify) {
     notifyMutation();
   }

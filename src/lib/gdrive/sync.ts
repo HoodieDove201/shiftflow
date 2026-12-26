@@ -78,24 +78,31 @@ export function mergeSnapshots(
   const notesRes = mergeCollection(local.dayNotes ?? [], remote.dayNotes ?? []);
   const presetsRes = mergeCollection(local.exportPresets ?? [], remote.exportPresets ?? []);
 
+  const localCalendarId = local.googleCalendarId?.trim() || null;
+  const remoteCalendarId = remote.googleCalendarId?.trim() || null;
+  const mergedCalendarId = localCalendarId || remoteCalendarId || null;
+
   const localChanged =
     jobsRes.localChanged ||
     templatesRes.localChanged ||
     entriesRes.localChanged ||
     notesRes.localChanged ||
-    presetsRes.localChanged;
+    presetsRes.localChanged ||
+    (!localCalendarId && Boolean(mergedCalendarId));
 
   const remoteChanged =
     jobsRes.remoteChanged ||
     templatesRes.remoteChanged ||
     entriesRes.remoteChanged ||
     notesRes.remoteChanged ||
-    presetsRes.remoteChanged;
+    presetsRes.remoteChanged ||
+    (!remoteCalendarId && Boolean(mergedCalendarId));
 
   return {
     merged: {
       schemaVersion: 1,
       updatedAt: new Date().toISOString(),
+      googleCalendarId: mergedCalendarId,
       jobs: jobsRes.merged,
       shiftTemplates: templatesRes.merged,
       shiftEntries: entriesRes.merged,

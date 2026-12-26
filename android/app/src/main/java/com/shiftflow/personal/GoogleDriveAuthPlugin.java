@@ -25,6 +25,7 @@ import java.util.List;
 public class GoogleDriveAuthPlugin extends Plugin {
     private static final List<Scope> DRIVE_SCOPES = Arrays.asList(
         new Scope("https://www.googleapis.com/auth/drive.appdata"),
+        new Scope("https://www.googleapis.com/auth/calendar.app.created"),
         new Scope("https://www.googleapis.com/auth/userinfo.email"),
         new Scope("https://www.googleapis.com/auth/userinfo.profile")
     );
