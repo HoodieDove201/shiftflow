@@ -120,11 +120,10 @@ export function DayDetailPanel({
   const handleSaveEntry = async (e: FormEvent) => {
     e.preventDefault();
     if (!jobId) return;
-    const nextStart = isPaidLeave ? null : startTime;
-    const nextEnd = isPaidLeave ? null : endTime;
-    const nextBreak = isPaidLeave ? 0 : Math.max(0, breakMinutes);
+    const nextStart = startTime;
+    const nextEnd = endTime;
+    const nextBreak = Math.max(0, breakMinutes);
     const keepTemplateId =
-      !isPaidLeave &&
       editingEntry != null &&
       editingEntry.templateId != null &&
       editingEntry.jobId === jobId &&
@@ -139,7 +138,7 @@ export function DayDetailPanel({
       date: dateStr,
       jobId,
       templateId: keepTemplateId ? editingEntry.templateId : null,
-      title: isPaidLeave ? '有給' : title.trim() || jobsById.get(jobId)?.name || 'Shift',
+      title: title.trim() || (isPaidLeave ? '有給' : jobsById.get(jobId)?.name || 'Shift'),
       color: isPaidLeave ? '#14B8A6' : color,
       isPaidLeave,
       paidLeaveHours:
@@ -174,25 +173,6 @@ export function DayDetailPanel({
       endTime: tmpl.isAllDay ? null : tmpl.endTime,
       breakMinutes: tmpl.breakMinutes,
       location: tmpl.location,
-      notes: '',
-    });
-  };
-
-  const handleStampPaidLeave = async (targetJob: Job) => {
-    await saveShiftEntry({
-      date: dateStr,
-      jobId: targetJob.id,
-      templateId: null,
-      title: '有給',
-      color: '#14B8A6',
-      isPaidLeave: true,
-      paidLeaveHours: null,
-      paidLeavePayOverride: null,
-      isAllDay: false,
-      startTime: null,
-      endTime: null,
-      breakMinutes: 0,
-      location: '',
       notes: '',
     });
   };
@@ -271,7 +251,11 @@ export function DayDetailPanel({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-sm truncate">
-                      {entry.isPaidLeave ? '有給 (Paid Leave)' : entry.title}
+                      {entry.isPaidLeave
+                        ? entry.title && entry.title !== '有給'
+                          ? `有給 · ${entry.title}`
+                          : '有給 (Paid Leave)'
+                        : entry.title}
                     </span>
                     {job && (
                       <span className="text-[11px] text-[var(--text-secondary)] truncate">
@@ -281,7 +265,15 @@ export function DayDetailPanel({
                   </div>
                   <div className="text-xs text-[var(--text-secondary)] tabular-nums">
                     {entry.isPaidLeave ? (
-                      <span>Exports strictly as &quot;有給&quot;</span>
+                      entry.startTime && entry.endTime ? (
+                        <span>
+                          {entry.startTime} – {entry.endTime} ·{' '}
+                          {formatMinutesToHoursLabel(dur.netMinutes)} · Paid Leave (all-day in
+                          Calendar)
+                        </span>
+                      ) : (
+                        <span>Exports strictly as &quot;有給&quot;</span>
+                      )
                     ) : entry.isAllDay ? (
                       <span>All Day</span>
                     ) : (
@@ -359,10 +351,9 @@ export function DayDetailPanel({
               Title
               <input
                 type="text"
-                disabled={isPaidLeave}
-                value={isPaidLeave ? '有給' : title}
+                value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)] disabled:opacity-50"
+                className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs text-[var(--text-primary)]"
               />
             </label>
           </div>
@@ -377,6 +368,40 @@ export function DayDetailPanel({
             />
           </label>
 
+          <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">Start</span>
+              <TimeSelect
+                label="Start time"
+                value={startTime}
+                onChange={setStartTime}
+                variant="surface"
+                compact
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">End</span>
+              <TimeSelect
+                label="End time"
+                value={endTime}
+                onChange={setEndTime}
+                variant="surface"
+                compact
+              />
+            </div>
+            <label className="block text-[11px] text-[var(--text-secondary)]">
+              Break (min)
+              <input
+                type="number"
+                min="0"
+                step="5"
+                value={breakMinutes}
+                onChange={(e) => setBreakMinutes(Math.max(0, Number(e.target.value) || 0))}
+                className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+              />
+            </label>
+          </div>
+
           {isPaidLeave ? (
             <div className="grid grid-cols-2 gap-2">
               <label className="block text-[11px] text-[var(--text-secondary)]">
@@ -387,7 +412,7 @@ export function DayDetailPanel({
                   step="0.5"
                   value={paidLeaveHours}
                   onChange={(e) => setPaidLeaveHours(e.target.value)}
-                  placeholder="e.g. 5"
+                  placeholder="Auto from shift"
                   className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs tabular-nums"
                 />
               </label>
@@ -398,55 +423,19 @@ export function DayDetailPanel({
                   min="0"
                   value={paidLeavePayOverride}
                   onChange={(e) => setPaidLeavePayOverride(e.target.value)}
-                  placeholder="e.g. 6000"
+                  placeholder="Auto from shift"
                   className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs tabular-nums"
                 />
               </label>
             </div>
           ) : (
-            <>
-              <div className="grid grid-cols-3 gap-2">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11px] text-[var(--text-secondary)]">Start</span>
-                  <TimeSelect
-                    label="Start time"
-                    value={startTime}
-                    onChange={setStartTime}
-                    variant="surface"
-                    compact
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[11px] text-[var(--text-secondary)]">End</span>
-                  <TimeSelect
-                    label="End time"
-                    value={endTime}
-                    onChange={setEndTime}
-                    variant="surface"
-                    compact
-                  />
-                </div>
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  Break (min)
-                  <input
-                    type="number"
-                    min="0"
-                    step="5"
-                    value={breakMinutes}
-                    onChange={(e) => setBreakMinutes(Math.max(0, Number(e.target.value) || 0))}
-                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
-                  />
-                </label>
-              </div>
-
-              <input
-                type="text"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="Location (optional)"
-                className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs"
-              />
-            </>
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Location (optional)"
+              className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2.5 text-xs"
+            />
           )}
 
           <input
@@ -495,19 +484,6 @@ export function DayDetailPanel({
                 <span>{tmpl.title}</span>
               </button>
             ))}
-            {(() => {
-              const activePaidJobs = jobs.filter(isJobActive);
-              return activePaidJobs.map((j) => (
-                <button
-                  key={`yuukyu-${j.id}`}
-                  type="button"
-                  onClick={() => void handleStampPaidLeave(j)}
-                  className="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-teal-500/15 text-[var(--paid-leave)] border border-teal-500/35 hover:bg-teal-500/25 cursor-pointer"
-                >
-                  + 有給 {activePaidJobs.length > 1 ? `(${j.name})` : ''}
-                </button>
-              ));
-            })()}
           </div>
         </div>
       )}

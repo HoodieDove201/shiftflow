@@ -163,4 +163,64 @@ describe('salary calculations', () => {
     expect(daySummary.totalNetMinutes).toBe(420);
     expect(daySummary.totalDayPay).toBe(9500);
   });
+
+  it('integrates shift-linked paid leave salary into totals without counting commuted days', () => {
+    const hourlyJob = makeJob({
+      id: 'hourly-paid',
+      paymentType: 'hourly',
+      salary: 1200,
+      lateNightEnabled: false,
+      transportEnabled: true,
+      transportPerDay: 500,
+      transportMonthlyCap: null,
+    });
+    // 10:15-16:00 with 45m break = 5h net -> ¥6,000 paid leave salary
+    const paidShift = makeEntry({
+      id: 'pl-shift',
+      jobId: 'hourly-paid',
+      date: '2026-12-10',
+      isPaidLeave: true,
+      paidLeaveHours: null,
+      paidLeavePayOverride: null,
+      startTime: '10:15',
+      endTime: '16:00',
+      breakMinutes: 45,
+    });
+    const hourlyReport = calculateMonthlyReport('2026-12', [hourlyJob], [paidShift]);
+    expect(hourlyReport.jobs[0].paidLeaveCount).toBe(1);
+    expect(hourlyReport.jobs[0].paidLeavePay).toBe(6000);
+    expect(hourlyReport.jobs[0].commutedDays).toBe(0);
+    expect(hourlyReport.jobs[0].transportTotal).toBe(0);
+    expect(hourlyReport.grandTotalPay).toBe(6000);
+
+    const daySum = calculateDaySummary([paidShift], new Map([[hourlyJob.id, hourlyJob]]));
+    expect(daySum.totalNetMinutes).toBe(0);
+    expect(daySum.totalDayPay).toBe(6000);
+
+    // Daily-rate job paid leave counts daily salary, excludes transport
+    const dailyJob = makeJob({
+      id: 'daily-paid',
+      paymentType: 'daily',
+      salary: 9500,
+      lateNightEnabled: false,
+      transportEnabled: true,
+      transportPerDay: 600,
+    });
+    const dailyPaidShift = makeEntry({
+      id: 'pl-daily',
+      jobId: 'daily-paid',
+      date: '2026-12-11',
+      isPaidLeave: true,
+      paidLeaveHours: null,
+      paidLeavePayOverride: null,
+      startTime: '09:00',
+      endTime: '17:00',
+      breakMinutes: 60,
+    });
+    const dailyReport = calculateMonthlyReport('2026-12', [dailyJob], [dailyPaidShift]);
+    expect(dailyReport.jobs[0].paidLeavePay).toBe(9500);
+    expect(dailyReport.jobs[0].commutedDays).toBe(0);
+    expect(dailyReport.jobs[0].transportTotal).toBe(0);
+    expect(dailyReport.grandTotalPay).toBe(9500);
+  });
 });

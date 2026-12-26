@@ -35,7 +35,6 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
   const [mobileSheetDate, setMobileSheetDate] = useState<string | null>(null);
   const [paintMode, setPaintMode] = useState(false);
   const [activeBrush, setActiveBrush] = useState<PaintBrush>(null);
-  const [paidLeaveJobId, setPaidLeaveJobId] = useState('');
 
   const jobs = useLiveQuery(async () => {
     const rows = await db.jobs.toArray();
@@ -72,13 +71,6 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
   const allEntries = entries ?? [];
   const allNotes = dayNotes ?? [];
 
-  useEffect(() => {
-    if (activeJobs.length === 0) return;
-    if (!paidLeaveJobId || !activeJobIdSet.has(paidLeaveJobId)) {
-      setPaidLeaveJobId(activeJobs[0].id);
-    }
-  }, [activeJobIdSet, activeJobs, paidLeaveJobId]);
-
   const togglePaintMode = useCallback(
     (next?: boolean) => {
       setPaintMode((prev) => {
@@ -92,7 +84,7 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
           if (activeTemplates.length > 0) {
             setActiveBrush({ kind: 'template', template: activeTemplates[0] });
           } else {
-            setActiveBrush({ kind: 'paid_leave', job: activeJobs[0] });
+            setActiveBrush(null);
           }
         }
         return target;
@@ -102,7 +94,7 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
   );
 
   useEffect(() => {
-    if (!paintMode || activeBrush?.kind !== 'template') return;
+    if (!paintMode || !activeBrush) return;
     const latest = activeTemplates.find((t) => t.id === activeBrush.template.id);
     if (!latest) {
       setActiveBrush(null);
@@ -136,9 +128,9 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
     return map;
   }, [allNotes]);
 
-  const shiftMonth = (delta: number) => {
+  const shiftMonth = useCallback((delta: number) => {
     setViewDate((prev) => shiftYearMonth(prev, delta));
-  };
+  }, []);
 
   const jumpToToday = () => {
     const now = new Date();
@@ -193,74 +185,60 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
       return;
     }
 
-    if (activeBrush.kind === 'template') {
-      const tmpl = activeBrush.template;
-      const isCustom = isCustomBrush(activeBrush);
-      const effectiveStart = activeBrush.customStartTime ?? tmpl.startTime;
-      const effectiveEnd = activeBrush.customEndTime ?? tmpl.endTime;
-      const effectiveBreak = activeBrush.customBreakMinutes ?? tmpl.breakMinutes;
-      const effectiveIsAllDay = isCustom ? false : tmpl.isAllDay;
+    const tmpl = activeBrush.template;
+    const brushIsPaidLeave = Boolean(activeBrush.isPaidLeave);
+    const isCustom = isCustomBrush(activeBrush);
+    const effectiveStart = activeBrush.customStartTime ?? tmpl.startTime;
+    const effectiveEnd = activeBrush.customEndTime ?? tmpl.endTime;
+    const effectiveBreak = activeBrush.customBreakMinutes ?? tmpl.breakMinutes;
+    const effectiveIsAllDay = isCustom ? false : tmpl.isAllDay;
+    const savedStart = effectiveIsAllDay ? null : effectiveStart;
+    const savedEnd = effectiveIsAllDay ? null : effectiveEnd;
 
-      const existingSame = isCustom
-        ? dayList.find(
-            (e) =>
-              !e.isPaidLeave &&
-              e.jobId === tmpl.jobId &&
-              e.title === tmpl.title &&
-              e.startTime === effectiveStart &&
-              e.endTime === effectiveEnd &&
-              e.breakMinutes === effectiveBreak
-          )
-        : dayList.find((e) => !e.isPaidLeave && e.templateId === tmpl.id);
+    const matchesShift = (e: ShiftEntry) => {
+      if (!isCustom && e.templateId === tmpl.id) return true;
+      return (
+        e.jobId === tmpl.jobId &&
+        e.title === tmpl.title &&
+        e.startTime === savedStart &&
+        e.endTime === savedEnd &&
+        e.breakMinutes === effectiveBreak
+      );
+    };
 
-      triggerLightHaptic();
-      if (existingSame) {
-        await softDeleteShiftEntry(existingSame.id);
-      } else {
-        await saveShiftEntry({
-          date: dateStr,
-          jobId: tmpl.jobId,
-          templateId: isCustom ? null : tmpl.id,
-          title: tmpl.title,
-          color: tmpl.color,
-          isPaidLeave: false,
-          paidLeaveHours: null,
-          paidLeavePayOverride: null,
-          isAllDay: effectiveIsAllDay,
-          startTime: effectiveIsAllDay ? null : effectiveStart,
-          endTime: effectiveIsAllDay ? null : effectiveEnd,
-          breakMinutes: effectiveBreak,
-          location: tmpl.location,
-          notes: '',
-        });
-      }
-      return;
-    }
+    const existingExact = dayList.find(
+      (e) => e.isPaidLeave === brushIsPaidLeave && matchesShift(e)
+    );
+    const existingOpposite = dayList.find(
+      (e) => e.isPaidLeave !== brushIsPaidLeave && matchesShift(e)
+    );
 
-    if (activeBrush.kind === 'paid_leave') {
-      const targetJob = activeBrush.job;
-      const existingPaid = dayList.find((e) => e.isPaidLeave && e.jobId === targetJob.id);
-      triggerLightHaptic();
-      if (existingPaid) {
-        await softDeleteShiftEntry(existingPaid.id);
-      } else {
-        await saveShiftEntry({
-          date: dateStr,
-          jobId: targetJob.id,
-          templateId: null,
-          title: '有給',
-          color: '#14B8A6',
-          isPaidLeave: true,
-          paidLeaveHours: null,
-          paidLeavePayOverride: null,
-          isAllDay: false,
-          startTime: null,
-          endTime: null,
-          breakMinutes: 0,
-          location: '',
-          notes: '',
-        });
-      }
+    triggerLightHaptic();
+    if (existingExact) {
+      await softDeleteShiftEntry(existingExact.id);
+    } else if (existingOpposite) {
+      await saveShiftEntry({
+        ...existingOpposite,
+        isPaidLeave: brushIsPaidLeave,
+        color: brushIsPaidLeave ? '#14B8A6' : tmpl.color,
+      });
+    } else {
+      await saveShiftEntry({
+        date: dateStr,
+        jobId: tmpl.jobId,
+        templateId: isCustom ? null : tmpl.id,
+        title: tmpl.title,
+        color: brushIsPaidLeave ? '#14B8A6' : tmpl.color,
+        isPaidLeave: brushIsPaidLeave,
+        paidLeaveHours: null,
+        paidLeavePayOverride: null,
+        isAllDay: effectiveIsAllDay,
+        startTime: savedStart,
+        endTime: savedEnd,
+        breakMinutes: effectiveBreak,
+        location: tmpl.location,
+        notes: '',
+      });
     }
   };
 
@@ -353,8 +331,6 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
           jobs={activeJobs}
           templates={activeTemplates}
           activeBrush={activeBrush}
-          paidLeaveJobId={paidLeaveJobId}
-          onChangePaidLeaveJobId={setPaidLeaveJobId}
           onSelectBrush={setActiveBrush}
           onClose={() => setPaintMode(false)}
         />

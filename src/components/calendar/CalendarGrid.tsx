@@ -1,4 +1,4 @@
-import { type TouchEvent, useRef } from 'react';
+import { type TouchEvent, useEffect, useRef } from 'react';
 import { getColorOption } from '../../lib/icons';
 import { getJapaneseHoliday } from '../../lib/jpHolidays';
 import { triggerLightHaptic } from '../../lib/native/platform';
@@ -75,8 +75,48 @@ export function CalendarGrid({
 }: CalendarGridProps) {
   const cells = buildMondayStartMonthCells(year, month);
   const weeksCount = cells.length / 7;
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastSwipeAtRef = useRef(0);
+  const wheelAccumRef = useRef(0);
+  const lastWheelEventAtRef = useRef(0);
+  const lastWheelSwitchAtRef = useRef(0);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !onSwipeMonth) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      const dominant = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (dominant === 0) return;
+
+      e.preventDefault();
+
+      const now = Date.now();
+      if (now - lastWheelSwitchAtRef.current < 380) {
+        return;
+      }
+
+      if (now - lastWheelEventAtRef.current > 180) {
+        wheelAccumRef.current = 0;
+      }
+      lastWheelEventAtRef.current = now;
+
+      const scale = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? 400 : 1;
+      wheelAccumRef.current += dominant * scale;
+
+      if (Math.abs(wheelAccumRef.current) >= 40) {
+        const delta: -1 | 1 = wheelAccumRef.current > 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        lastWheelSwitchAtRef.current = now;
+        onSwipeMonth(delta);
+      }
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [onSwipeMonth]);
 
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     if (!onSwipeMonth || e.touches.length !== 1) {
@@ -96,7 +136,7 @@ export function CalendarGrid({
     const dy = touch.clientY - start.y;
     const elapsed = Date.now() - start.time;
 
-    if (elapsed <= 700 && Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+    if (elapsed <= 1200 && Math.abs(dy) >= 40 && Math.abs(dy) > Math.abs(dx) * 1.3) {
       lastSwipeAtRef.current = Date.now();
       triggerLightHaptic();
       // Swipe UP (dy < 0) => next month (+1); Swipe DOWN (dy > 0) => previous month (-1)
@@ -106,6 +146,7 @@ export function CalendarGrid({
 
   return (
     <div
+      ref={containerRef}
       className="flex-1 min-h-0 flex flex-col select-none overscroll-y-contain"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -224,7 +265,14 @@ export function CalendarGrid({
                       }`}
                     >
                       {entry.isPaidLeave ? (
-                        <div className="text-center font-bold">有給</div>
+                        <>
+                          <div className="font-bold truncate">有給</div>
+                          {entry.title && entry.title !== '有給' && (
+                            <div className="text-[9px] opacity-80 truncate leading-tight">
+                              {entry.title}
+                            </div>
+                          )}
+                        </>
                       ) : (
                         <>
                           <div className="truncate">{entry.title}</div>

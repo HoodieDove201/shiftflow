@@ -151,6 +151,18 @@ function calculateEntryEarnings(entry: ShiftEntry, job: Job): EntryEarnings {
       Number.isFinite(entry.paidLeaveHours)
     ) {
       paidLeavePay = Math.max(0, Math.round(entry.paidLeaveHours * job.salary));
+    } else if (entry.isAllDay || (entry.startTime && entry.endTime)) {
+      if (job.paymentType === 'hourly') {
+        const breakdown = calculateShiftMinutes(
+          entry.startTime,
+          entry.endTime,
+          entry.breakMinutes,
+          entry.isAllDay
+        );
+        paidLeavePay = Math.max(0, Math.round((breakdown.netMinutes / 60) * job.salary));
+      } else if (job.paymentType === 'daily') {
+        paidLeavePay = Math.max(0, Math.round(job.salary));
+      }
     }
     return {
       entryId: entry.id,

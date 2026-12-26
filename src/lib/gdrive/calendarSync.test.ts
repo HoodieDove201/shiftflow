@@ -129,6 +129,23 @@ describe('Google Calendar sync helpers', () => {
     expect(paidLeave.start).toEqual({ date: '2026-12-26' });
     expect(paidLeave.end).toEqual({ date: '2026-12-27' });
     expect(paidLeave.colorId).toBe('6');
+
+    const paidLeaveWithShiftTimes = buildCalendarEventPayload(
+      makeShift({
+        isPaidLeave: true,
+        startTime: '16:00',
+        endTime: '22:00',
+        breakMinutes: 30,
+        title: 'G Evening',
+      }),
+      sampleJob,
+      'Asia/Tokyo'
+    );
+    expect(paidLeaveWithShiftTimes.summary).toBe('有給 (GrillRon)');
+    expect(paidLeaveWithShiftTimes.start).toEqual({ date: '2026-12-26' });
+    expect(paidLeaveWithShiftTimes.end).toEqual({ date: '2026-12-27' });
+    expect(paidLeaveWithShiftTimes.colorId).toBe('6');
+    expect(paidLeaveWithShiftTimes.description).not.toContain('Break:');
   });
 
   it('creates ShiftFlow calendar, skips unchanged shifts, updates edits, and deletes removed shifts', async () => {
