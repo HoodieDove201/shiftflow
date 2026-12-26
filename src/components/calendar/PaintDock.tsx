@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Clock, ListFilter, X } from 'lucide-react';
+import { TimeSelect } from '../common/TimeSelect';
 import { getColorOption, renderBadgeIcon } from '../../lib/icons';
 import type { Job, ShiftTemplate } from '../../types/models';
 
@@ -118,43 +119,45 @@ export function PaintDock({
           </div>
 
           <div className="grid grid-cols-3 gap-2">
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="text-[10px] font-semibold text-[var(--text-secondary)]">Start</span>
-              <input
-                type="time"
+              <TimeSelect
+                label="Start time"
                 value={activeBrush.customStartTime ?? activeBrush.template.startTime}
-                onChange={(e) =>
+                onChange={(nextVal) =>
                   onSelectBrush({
                     kind: 'template',
                     template: activeBrush.template,
-                    customStartTime: e.target.value,
+                    customStartTime: nextVal,
                     customEndTime: activeBrush.customEndTime ?? activeBrush.template.endTime,
                     customBreakMinutes:
                       activeBrush.customBreakMinutes ?? activeBrush.template.breakMinutes,
                   })
                 }
-                className="h-9 w-full rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2 text-xs font-semibold tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-blue-500"
+                variant="elevated"
+                compact
               />
-            </label>
+            </div>
 
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="text-[10px] font-semibold text-[var(--text-secondary)]">End</span>
-              <input
-                type="time"
+              <TimeSelect
+                label="End time"
                 value={activeBrush.customEndTime ?? activeBrush.template.endTime}
-                onChange={(e) =>
+                onChange={(nextVal) =>
                   onSelectBrush({
                     kind: 'template',
                     template: activeBrush.template,
                     customStartTime: activeBrush.customStartTime ?? activeBrush.template.startTime,
-                    customEndTime: e.target.value,
+                    customEndTime: nextVal,
                     customBreakMinutes:
                       activeBrush.customBreakMinutes ?? activeBrush.template.breakMinutes,
                   })
                 }
-                className="h-9 w-full rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2 text-xs font-semibold tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-blue-500"
+                variant="elevated"
+                compact
               />
-            </label>
+            </div>
 
             <label className="flex flex-col gap-1">
               <span className="text-[10px] font-semibold text-[var(--text-secondary)]">

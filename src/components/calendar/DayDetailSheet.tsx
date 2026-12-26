@@ -6,6 +6,7 @@ import {
   softDeleteDayNote,
   softDeleteShiftEntry,
 } from '../../db/database';
+import { TimeSelect } from '../common/TimeSelect';
 import { isJobActive } from '../../lib/dateUtils';
 import { SHIFT_COLORS, getColorOption } from '../../lib/icons';
 import { getJapaneseHoliday } from '../../lib/jpHolidays';
@@ -405,24 +406,26 @@ export function DayDetailPanel({
           ) : (
             <>
               <div className="grid grid-cols-3 gap-2">
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  Start
-                  <input
-                    type="time"
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Start</span>
+                  <TimeSelect
+                    label="Start time"
                     value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                    onChange={setStartTime}
+                    variant="surface"
+                    compact
                   />
-                </label>
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  End
-                  <input
-                    type="time"
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">End</span>
+                  <TimeSelect
+                    label="End time"
                     value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="mt-1 w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-2 text-xs tabular-nums"
+                    onChange={setEndTime}
+                    variant="surface"
+                    compact
                   />
-                </label>
+                </div>
                 <label className="block text-[11px] text-[var(--text-secondary)]">
                   Break (min)
                   <input

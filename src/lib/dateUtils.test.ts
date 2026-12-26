@@ -4,7 +4,9 @@ import {
   formatMonthHeading,
   formatYearMonth,
   getLocalTodayStr,
+  getMinuteOptionsForValue,
   isJobActive,
+  parseTimeParts,
   shiftYearMonth,
 } from './dateUtils';
 
@@ -53,5 +55,22 @@ describe('dateUtils', () => {
     expect(
       isJobActive({ deletedAt: '2026-01-01T00:00:00Z', isArchived: false, endDate: null })
     ).toBe(false);
+  });
+
+  it('parses HH:mm strings safely with zero-padding and clamping', () => {
+    expect(parseTimeParts('16:30')).toEqual({ hour: '16', minute: '30' });
+    expect(parseTimeParts('9:5')).toEqual({ hour: '09', minute: '05' });
+    expect(parseTimeParts('29:75')).toEqual({ hour: '23', minute: '59' });
+    expect(parseTimeParts('')).toEqual({ hour: '10', minute: '00' });
+    expect(parseTimeParts('invalid')).toEqual({ hour: '10', minute: '00' });
+  });
+
+  it('returns 5-minute increments and preserves non-5-minute saved values in sorted order', () => {
+    expect(getMinuteOptionsForValue('15')).toEqual([
+      '00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55',
+    ]);
+    expect(getMinuteOptionsForValue('17')).toEqual([
+      '00', '05', '10', '15', '17', '20', '25', '30', '35', '40', '45', '50', '55',
+    ]);
   });
 });

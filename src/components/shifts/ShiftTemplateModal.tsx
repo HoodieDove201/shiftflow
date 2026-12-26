@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Trash2, X } from 'lucide-react';
 import { saveShiftTemplate, softDeleteShiftTemplate } from '../../db/database';
+import { TimeSelect } from '../common/TimeSelect';
 import { SHIFT_COLORS, WORKPLACE_ICONS, getColorOption, renderBadgeIcon } from '../../lib/icons';
 import { calculateShiftMinutes, formatMinutesToHoursLabel } from '../../lib/salary';
 import type { Job, ShiftTemplate, TemplateIconType } from '../../types/models';
@@ -272,24 +273,24 @@ export function ShiftTemplateModal({
         {/* Times & Break */}
         <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-4 space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-[11px] text-[var(--text-secondary)]">
-              Start Time
-              <input
-                type="time"
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">Start Time</span>
+              <TimeSelect
+                label="Start Time"
                 value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 text-sm tabular-nums"
+                onChange={setStartTime}
+                variant="surface"
               />
-            </label>
-            <label className="block text-[11px] text-[var(--text-secondary)]">
-              End Time
-              <input
-                type="time"
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">End Time</span>
+              <TimeSelect
+                label="End Time"
                 value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="mt-1 w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-3 text-sm tabular-nums"
+                onChange={setEndTime}
+                variant="surface"
               />
-            </label>
+            </div>
           </div>
 
           <div className="space-y-1.5">
