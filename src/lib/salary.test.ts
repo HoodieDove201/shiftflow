@@ -3,6 +3,7 @@ import type { Job, ShiftEntry } from '../types/models';
 import {
   calculateDaySummary,
   calculateMonthlyReport,
+  calculateRollingMonthlyTrend,
   calculateShiftMinutes,
 } from './salary';
 
@@ -188,16 +189,35 @@ describe('salary calculations', () => {
     });
     const hourlyReport = calculateMonthlyReport('2026-12', [hourlyJob], [paidShift]);
     expect(hourlyReport.jobs[0].paidLeaveCount).toBe(1);
+    expect(hourlyReport.jobs[0].netMinutes).toBe(300);
+    expect(hourlyReport.totalNetMinutes).toBe(300);
     expect(hourlyReport.jobs[0].paidLeavePay).toBe(6000);
     expect(hourlyReport.jobs[0].commutedDays).toBe(0);
     expect(hourlyReport.jobs[0].transportTotal).toBe(0);
     expect(hourlyReport.grandTotalPay).toBe(6000);
 
     const daySum = calculateDaySummary([paidShift], new Map([[hourlyJob.id, hourlyJob]]));
-    expect(daySum.totalNetMinutes).toBe(0);
+    expect(daySum.totalNetMinutes).toBe(300);
     expect(daySum.totalDayPay).toBe(6000);
 
-    // Daily-rate job paid leave counts daily salary, excludes transport
+    // Explicit paidLeaveHours also counts toward total report hours
+    const manualHoursPaidLeave = makeEntry({
+      id: 'pl-manual-hours',
+      jobId: 'hourly-paid',
+      date: '2026-12-12',
+      isPaidLeave: true,
+      paidLeaveHours: 6,
+      paidLeavePayOverride: null,
+      startTime: null,
+      endTime: null,
+      breakMinutes: 0,
+    });
+    const manualHoursReport = calculateMonthlyReport('2026-12', [hourlyJob], [manualHoursPaidLeave]);
+    expect(manualHoursReport.totalNetMinutes).toBe(360);
+    expect(manualHoursReport.jobs[0].paidLeavePay).toBe(7200);
+    expect(manualHoursReport.jobs[0].commutedDays).toBe(0);
+
+    // Daily-rate job paid leave counts daily salary & shift hours, excludes transport
     const dailyJob = makeJob({
       id: 'daily-paid',
       paymentType: 'daily',
@@ -218,9 +238,67 @@ describe('salary calculations', () => {
       breakMinutes: 60,
     });
     const dailyReport = calculateMonthlyReport('2026-12', [dailyJob], [dailyPaidShift]);
+    expect(dailyReport.jobs[0].netMinutes).toBe(420);
     expect(dailyReport.jobs[0].paidLeavePay).toBe(9500);
     expect(dailyReport.jobs[0].commutedDays).toBe(0);
     expect(dailyReport.jobs[0].transportTotal).toBe(0);
     expect(dailyReport.grandTotalPay).toBe(9500);
+  });
+
+  it('builds a 5-month rolling trend ending at the selected month across year boundaries', () => {
+    const job = makeJob({ id: 'trend-job', salary: 1000, lateNightEnabled: false });
+    const entries = [
+      makeEntry({
+        id: 't-sep',
+        jobId: 'trend-job',
+        date: '2026-09-10',
+        startTime: '10:00',
+        endTime: '14:00',
+        breakMinutes: 0,
+      }),
+      makeEntry({
+        id: 't-dec-work',
+        jobId: 'trend-job',
+        date: '2026-12-05',
+        startTime: '10:00',
+        endTime: '15:00',
+        breakMinutes: 0,
+      }),
+      makeEntry({
+        id: 't-dec-pl',
+        jobId: 'trend-job',
+        date: '2026-12-06',
+        isPaidLeave: true,
+        startTime: '10:00',
+        endTime: '13:00',
+        breakMinutes: 0,
+      }),
+      makeEntry({
+        id: 't-jan',
+        jobId: 'trend-job',
+        date: '2027-01-03',
+        startTime: '10:00',
+        endTime: '16:00',
+        breakMinutes: 0,
+      }),
+    ];
+
+    const trend = calculateRollingMonthlyTrend(2027, 1, [job], entries, 5);
+    expect(trend.map((p) => p.monthStr)).toEqual([
+      '2026-09',
+      '2026-10',
+      '2026-11',
+      '2026-12',
+      '2027-01',
+    ]);
+    expect(trend.map((p) => p.shortLabel)).toEqual(['Sep', 'Oct', 'Nov', 'Dec', 'Jan']);
+    expect(trend.map((p) => p.isSelected)).toEqual([false, false, false, false, true]);
+    expect(trend[0].totalPay).toBe(4000);
+    expect(trend[0].totalNetMinutes).toBe(240);
+    expect(trend[1].totalPay).toBe(0);
+    expect(trend[3].totalPay).toBe(8000);
+    expect(trend[3].totalNetMinutes).toBe(480); // 5h worked + 3h 有給
+    expect(trend[4].totalPay).toBe(6000);
+    expect(trend[4].totalNetMinutes).toBe(360);
   });
 });

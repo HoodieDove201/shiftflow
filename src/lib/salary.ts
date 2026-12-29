@@ -1,4 +1,5 @@
 import type { Job, ShiftEntry } from '../types/models';
+import { formatYearMonth, shiftYearMonth } from './dateUtils';
 
 export interface ShiftDurationBreakdown {
   grossMinutes: number;
@@ -47,6 +48,16 @@ export interface MonthlyReportSummary {
   totalPaidLeavePay: number;
   totalTransport: number;
   jobs: JobMonthlyReport[];
+}
+
+export interface MonthlyTrendPoint {
+  year: number;
+  month: number;
+  monthStr: string;
+  shortLabel: string;
+  totalPay: number;
+  totalNetMinutes: number;
+  isSelected: boolean;
 }
 
 export interface JobLifetimeStats {
@@ -143,6 +154,18 @@ export function formatMinutesToHoursLabel(minutes: number): string {
 function calculateEntryEarnings(entry: ShiftEntry, job: Job): EntryEarnings {
   if (entry.isPaidLeave) {
     let paidLeavePay = 0;
+    let paidLeaveMinutes = 0;
+    if (entry.paidLeaveHours != null && Number.isFinite(entry.paidLeaveHours)) {
+      paidLeaveMinutes = Math.max(0, Math.round(entry.paidLeaveHours * 60));
+    } else if (entry.isAllDay || (entry.startTime && entry.endTime)) {
+      paidLeaveMinutes = calculateShiftMinutes(
+        entry.startTime,
+        entry.endTime,
+        entry.breakMinutes,
+        entry.isAllDay
+      ).netMinutes;
+    }
+
     if (entry.paidLeavePayOverride != null && Number.isFinite(entry.paidLeavePayOverride)) {
       paidLeavePay = Math.max(0, Math.round(entry.paidLeavePayOverride));
     } else if (
@@ -153,20 +176,14 @@ function calculateEntryEarnings(entry: ShiftEntry, job: Job): EntryEarnings {
       paidLeavePay = Math.max(0, Math.round(entry.paidLeaveHours * job.salary));
     } else if (entry.isAllDay || (entry.startTime && entry.endTime)) {
       if (job.paymentType === 'hourly') {
-        const breakdown = calculateShiftMinutes(
-          entry.startTime,
-          entry.endTime,
-          entry.breakMinutes,
-          entry.isAllDay
-        );
-        paidLeavePay = Math.max(0, Math.round((breakdown.netMinutes / 60) * job.salary));
+        paidLeavePay = Math.max(0, Math.round((paidLeaveMinutes / 60) * job.salary));
       } else if (job.paymentType === 'daily') {
         paidLeavePay = Math.max(0, Math.round(job.salary));
       }
     }
     return {
       entryId: entry.id,
-      netMinutes: 0,
+      netMinutes: paidLeaveMinutes,
       lateNightMinutes: 0,
       basePay: 0,
       lateNightBonus: 0,
@@ -261,6 +278,7 @@ export function calculateMonthlyReport(
       if (entry.isPaidLeave) {
         paidLeaveCount += 1;
         const calc = calculateEntryEarnings(entry, job);
+        netMinutes += calc.netMinutes;
         paidLeavePay += calc.paidLeavePay;
         continue;
       }
@@ -407,6 +425,38 @@ export function calculateDaySummary(
   }
 
   return { totalNetMinutes, totalDayPay };
+}
+
+export function calculateRollingMonthlyTrend(
+  endYear: number,
+  endMonth: number,
+  jobs: Job[],
+  entries: ShiftEntry[],
+  monthCount = 5
+): MonthlyTrendPoint[] {
+  const safeCount = Math.max(1, Math.floor(monthCount));
+  const points: MonthlyTrendPoint[] = [];
+
+  for (let offset = -(safeCount - 1); offset <= 0; offset += 1) {
+    const ym = shiftYearMonth({ year: endYear, month: endMonth }, offset);
+    const monthStr = formatYearMonth(ym.year, ym.month);
+    const report = calculateMonthlyReport(monthStr, jobs, entries);
+    const shortLabel = new Date(Date.UTC(ym.year, ym.month - 1, 1)).toLocaleDateString('en-US', {
+      month: 'short',
+      timeZone: 'UTC',
+    });
+    points.push({
+      year: ym.year,
+      month: ym.month,
+      monthStr,
+      shortLabel,
+      totalPay: report.grandTotalPay,
+      totalNetMinutes: report.totalNetMinutes,
+      isSelected: offset === 0,
+    });
+  }
+
+  return points;
 }
 
 export function formatYen(amount: number): string {

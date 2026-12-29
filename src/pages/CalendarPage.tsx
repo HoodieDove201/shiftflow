@@ -12,7 +12,11 @@ import {
   shiftYearMonth,
 } from '../lib/dateUtils';
 import { triggerLightHaptic } from '../lib/native/platform';
-import { calculateMonthlyReport, formatYen } from '../lib/salary';
+import {
+  calculateMonthlyReport,
+  formatMinutesToHoursLabel,
+  formatYen,
+} from '../lib/salary';
 import { CalendarGrid } from '../components/calendar/CalendarGrid';
 import { DayDetailPanel } from '../components/calendar/DayDetailSheet';
 import { isCustomBrush, PaintDock, type PaintBrush } from '../components/calendar/PaintDock';
@@ -245,9 +249,10 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
   const monthHeading = formatMonthHeading(viewDate.year, viewDate.month);
 
   const monthStr = formatYearMonth(viewDate.year, viewDate.month);
-  const monthlyPay = useMemo(() => {
-    if (!allJobs.length || !allEntries.length) return 0;
-    return calculateMonthlyReport(monthStr, allJobs, allEntries).grandTotalPay;
+  const monthlySummary = useMemo(() => {
+    if (!allJobs.length || !allEntries.length) return { pay: 0, netMinutes: 0 };
+    const report = calculateMonthlyReport(monthStr, allJobs, allEntries);
+    return { pay: report.grandTotalPay, netMinutes: report.totalNetMinutes };
   }, [allEntries, allJobs, monthStr]);
 
   return (
@@ -268,9 +273,14 @@ export function CalendarPage({ onNavigateToJobs, onOpenSettings }: CalendarPageP
             <h1 className="text-[19px] sm:text-xl font-bold tracking-tight lg:min-w-[92px] text-left lg:text-center truncate">
               {monthHeading}
             </h1>
-            {monthlyPay > 0 && (
+            {monthlySummary.pay > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[var(--success-text)] text-[10px] font-semibold tabular-nums shrink-0">
-                {formatYen(monthlyPay)}
+                {formatYen(monthlySummary.pay)}
+              </span>
+            )}
+            {monthlySummary.netMinutes > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[10px] font-semibold tabular-nums shrink-0">
+                {formatMinutesToHoursLabel(monthlySummary.netMinutes)}
               </span>
             )}
             <button

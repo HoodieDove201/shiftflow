@@ -6,6 +6,7 @@ import { formatMonthHeading, formatYearMonth, shiftYearMonth } from '../lib/date
 import { getColorOption, renderBadgeIcon } from '../lib/icons';
 import {
   calculateMonthlyReport,
+  calculateRollingMonthlyTrend,
   formatMinutesToHoursLabel,
   formatYen,
 } from '../lib/salary';
@@ -15,11 +16,25 @@ interface ReportsPageProps {
   onOpenSettings: () => void;
 }
 
+function formatBarSalary(amount: number): string {
+  if (amount >= 1_000_000) {
+    return `¥${(amount / 1_000_000).toFixed(1)}M`;
+  }
+  return formatYen(amount);
+}
+
+function formatBarHours(minutes: number): string {
+  if (minutes <= 0) return '0h';
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${Number((minutes / 60).toFixed(1))}h`;
+}
+
 export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
   const [viewDate, setViewDate] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() + 1 };
   });
+  const [chartMetric, setChartMetric] = useState<'salary' | 'hours'>('salary');
 
   const jobs = useLiveQuery(async () => {
     const rows = await db.jobs.toArray();
@@ -39,6 +54,28 @@ export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
     () => calculateMonthlyReport(monthStr, allJobs, allEntries),
     [allEntries, allJobs, monthStr]
   );
+
+  const trendPoints = useMemo(
+    () => calculateRollingMonthlyTrend(viewDate.year, viewDate.month, allJobs, allEntries, 5),
+    [allEntries, allJobs, viewDate.month, viewDate.year]
+  );
+
+  const trendRangeLabel = useMemo(() => {
+    if (trendPoints.length === 0) return '';
+    const first = trendPoints[0];
+    const last = trendPoints[trendPoints.length - 1];
+    if (first.year === last.year) {
+      return `${first.shortLabel} – ${last.shortLabel} ${last.year}`;
+    }
+    return `${first.shortLabel} ${first.year} – ${last.shortLabel} ${last.year}`;
+  }, [trendPoints]);
+
+  const maxTrendValue = useMemo(() => {
+    const values = trendPoints.map((pt) =>
+      chartMetric === 'salary' ? pt.totalPay : pt.totalNetMinutes
+    );
+    return Math.max(...values, 1);
+  }, [chartMetric, trendPoints]);
 
   const ytdTotal = useMemo(() => {
     let total = 0;
@@ -142,6 +179,111 @@ export function ReportsPage({ onOpenSettings }: ReportsPageProps) {
               </div>
             </div>
           )}
+        </section>
+
+        {/* 5-Month Trend Graph Card */}
+        <section className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                5-Month Trend
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                {trendRangeLabel}
+              </div>
+            </div>
+
+            <div className="inline-flex rounded-full bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)] shrink-0">
+              <button
+                type="button"
+                onClick={() => setChartMetric('salary')}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                  chartMetric === 'salary'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Salary
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMetric('hours')}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                  chartMetric === 'hours'
+                    ? 'bg-teal-600 text-white shadow-sm'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Hours
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-2 sm:gap-3 items-end h-40 pt-2">
+            {trendPoints.map((pt) => {
+              const rawVal = chartMetric === 'salary' ? pt.totalPay : pt.totalNetMinutes;
+              const heightPct =
+                rawVal > 0 ? Math.max(12, Math.round((rawVal / maxTrendValue) * 100)) : 4;
+              const valueLabel =
+                chartMetric === 'salary'
+                  ? formatBarSalary(pt.totalPay)
+                  : formatBarHours(pt.totalNetMinutes);
+
+              const barClass =
+                chartMetric === 'salary'
+                  ? pt.isSelected
+                    ? 'bg-gradient-to-t from-blue-600 to-blue-400 shadow-[0_0_12px_rgba(59,130,246,0.35)]'
+                    : rawVal > 0
+                    ? 'bg-blue-500/30 group-hover:bg-blue-500/45'
+                    : 'bg-[var(--bg-elevated)]'
+                  : pt.isSelected
+                  ? 'bg-gradient-to-t from-teal-600 to-teal-400 shadow-[0_0_12px_rgba(45,212,191,0.35)]'
+                  : rawVal > 0
+                  ? 'bg-teal-500/30 group-hover:bg-teal-500/45'
+                  : 'bg-[var(--bg-elevated)]';
+
+              return (
+                <button
+                  key={pt.monthStr}
+                  type="button"
+                  onClick={() => setViewDate({ year: pt.year, month: pt.month })}
+                  className="group flex flex-col items-center gap-1.5 h-full cursor-pointer focus:outline-none"
+                  title={`${pt.shortLabel} ${pt.year}: ${formatYen(pt.totalPay)} · ${formatMinutesToHoursLabel(pt.totalNetMinutes)}`}
+                >
+                  <span
+                    className={`text-[10px] font-semibold tabular-nums whitespace-nowrap leading-none ${
+                      pt.isSelected
+                        ? chartMetric === 'salary'
+                          ? 'text-blue-400'
+                          : 'text-[var(--paid-leave)]'
+                        : rawVal > 0
+                        ? 'text-[var(--text-secondary)]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {valueLabel}
+                  </span>
+
+                  <div className="w-full flex-1 flex items-end justify-center">
+                    <div
+                      className={`w-full max-w-[38px] rounded-t-xl transition-all duration-300 ${barClass}`}
+                      style={{ height: `${heightPct}%` }}
+                    />
+                  </div>
+
+                  <span
+                    className={`text-[11px] leading-none ${
+                      pt.isSelected
+                        ? 'font-bold text-[var(--text-primary)]'
+                        : 'font-medium text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {pt.shortLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </section>
 
         {/* Per-Job Breakdown */}

@@ -74,11 +74,15 @@ textarea {
 }
 
 .safe-top {
-  padding-top: env(safe-area-inset-top);
+  padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
 .safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+[data-native-android="true"] .safe-top {
+  padding-top: 0.5rem;
 }
 
 .no-scrollbar {
